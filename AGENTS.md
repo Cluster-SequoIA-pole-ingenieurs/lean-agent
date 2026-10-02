@@ -48,7 +48,7 @@ For the initial experiments, prefer checking the target file directly:
 
 ```bash
 cd lean
-lean Main.lean
+lake env lean Main.lean
 ```
 
 Use `lake build` when explicitly asked to verify the whole Lean project.

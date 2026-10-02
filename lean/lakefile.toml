@@ -1,0 +1,11 @@
+name = "lean-agent"
+
+[leanOptions]
+pp.unicode.fun = true # pretty-prints `fun a ↦ b`
+autoImplicit = false
+relaxedAutoImplicit = false
+
+[[require]]
+name = "mathlib"
+git = "https://github.com/leanprover-community/mathlib4"
+ref = "282fbb865d53622ef7f9ef29f6763a0327ee6b5f"

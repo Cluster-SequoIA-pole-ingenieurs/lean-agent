@@ -1,0 +1,33 @@
+FROM ubuntu:24.04
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+# Basic tools required by Lean/Lake and Mathlib
+RUN apt-get update && apt-get install -y \
+    curl \
+    git \
+    build-essential \
+    ca-certificates \
+    unzip \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install elan (Lean toolchain manager)
+RUN curl https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
+    -sSf | sh -s -- -y
+
+ENV PATH="/root/.elan/bin:${PATH}"
+
+WORKDIR /workspace
+
+# Copy only the project configuration first.
+# This allows Docker/Kern to cache the expensive dependency setup.
+COPY lean-toolchain lakefile.toml lake-manifest.json ./
+
+# Resolve dependencies and download precompiled Mathlib artifacts.
+RUN lake exe cache get
+
+# Copy the theorem source last.
+COPY Main.lean ./
+
+# Sanity check: the exact project must compile.
+RUN lake env lean Main.lean

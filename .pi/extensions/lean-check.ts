@@ -1,10 +1,105 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "@sinclair/typebox";
 import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 import path from "node:path";
 
-const execFileAsync = promisify(execFile);
+
+function runLean(
+  args: string[],
+  cwd: string,
+  timeoutMs: number,
+  signal: AbortSignal,
+): Promise<{
+  status: "success" | "error" | "timeout" | "cancelled" | "infrastructure_error";
+  exit_code: number | null;
+  stdout: string;
+  stderr: string;
+}> {
+  return new Promise((resolve) => {
+    let settled = false;
+
+    const finish = (
+      result: {
+        status: "success" | "error" | "timeout" | "cancelled" | "infrastructure_error";
+        exit_code: number | null;
+        stdout: string;
+        stderr: string;
+      },
+    ) => {
+      if (settled) return;
+      settled = true;
+      resolve(result);
+    };
+
+    const child = execFile(
+    "lake",
+    args,
+    {
+        cwd,
+        timeout: timeoutMs,
+        maxBuffer: 1024 * 1024,
+    },
+    (error, stdout, stderr) => {
+        if (!error) {
+        finish({
+            status: "success",
+            exit_code: 0,
+            stdout,
+            stderr,
+        });
+        return;
+        }
+
+        const err = error as NodeJS.ErrnoException & {
+        killed?: boolean;
+        signal?: NodeJS.Signals;
+        };
+
+        if (err.code === "ETIMEDOUT" || err.killed) {
+        finish({
+            status: "timeout",
+            exit_code: null,
+            stdout,
+            stderr,
+        });
+        return;
+        }
+
+        if (typeof err.code === "number") {
+        finish({
+            status: "error",
+            exit_code: err.code,
+            stdout,
+            stderr,
+        });
+        return;
+        }
+
+        finish({
+        status: "infrastructure_error",
+        exit_code: null,
+        stdout,
+        stderr: err.message,
+        });
+    },
+    );
+
+    signal.addEventListener(
+    "abort",
+    () => {
+        child.kill("SIGTERM");
+
+        finish({
+        status: "cancelled",
+        exit_code: null,
+        stdout: "",
+        stderr: "Lean check cancelled.",
+        });
+    },
+    { once: true },
+    );
+  });
+}
 
 export default function (pi: ExtensionAPI) {
   pi.registerTool({
@@ -19,6 +114,13 @@ export default function (pi: ExtensionAPI) {
       file: Type.String({
         description: "Path to a Lean file inside the project's lean/ directory.",
       }),
+      timeout_ms: Type.Optional(
+        Type.Number({
+        description: "Maximum execution time in milliseconds.",
+        minimum: 100,
+        maximum: 120000,
+        }),
+    ),
     }),
 
     async execute(_toolCallId, params, _signal, _onUpdate, _ctx) {
@@ -30,6 +132,8 @@ export default function (pi: ExtensionAPI) {
 
       // Only allow files inside the project's lean/ directory.
       const relativePath = path.relative(leanRoot, filePath);
+
+      const timeoutMs = params.timeout_ms ?? 30000;
 
       if (
         relativePath.startsWith("..") ||
@@ -54,33 +158,34 @@ export default function (pi: ExtensionAPI) {
       }
 
       try {
-        const result = await execFileAsync(
-          "lake",
-          ["env", "lean", relativePath],
-          {
-            cwd: leanRoot,
-            maxBuffer: 1024 * 1024,
-          },
+        const result = await runLean(
+            ["env", "lean", relativePath],
+            leanRoot,
+            timeoutMs,
+            _signal,
         );
 
         return {
-          content: [
+        content: [
             {
-              type: "text",
-              text: [
-                `Lean accepted ${params.file}.`,
-                result.stdout ? `\n${result.stdout}` : "",
-                result.stderr ? `\n${result.stderr}` : "",
-              ].join(""),
+            type: "text",
+            text: [
+                `Lean check: ${result.status}`,
+                `File: ${params.file}`,
+                `Exit code: ${result.exit_code ?? "none"}`,
+                result.stdout ? `\nstdout:\n${result.stdout}` : "",
+                result.stderr ? `\nstderr:\n${result.stderr}` : "",
+            ].join("\n"),
             },
-          ],
-          details: {
-            status: "success",
-            exit_code: 0,
+        ],
+
+        details: {
+            status: result.status,
+            exit_code: result.exit_code,
             stdout: result.stdout,
             stderr: result.stderr,
             duration_ms: Date.now() - started,
-          },
+        },
         };
       } catch (error: any) {
         return {

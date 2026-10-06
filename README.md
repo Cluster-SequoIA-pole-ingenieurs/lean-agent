@@ -23,7 +23,7 @@ The core loop is:
                    │
                    │ modify proof
                    ▼
-              lean_check
+            lean_check extension
                    │
                    ▼
               ┌─────────┐
@@ -86,43 +86,198 @@ A Lean-accepted proof is still only a **candidate result**: human verification i
 
 # Setup
 
-## 1. Lean environment
+The setup below assumes a Linux or macOS machine.
 
-The Lean project is pinned to:
+The project has three main runtime dependencies:
 
-```text
-Lean 4.35.0-rc3
-Mathlib commit: 282fbb865d53622ef7f9ef29f6763a0327ee6b5f
+- **Lean 4 + Lake** for formal verification;
+- **Pi** for the LLM agent loop;
+- **Kern** for isolated execution.
+
+For Linux, all three run natively.
+
+For macOS, Lean and Pi run natively, while Kern requires a Linux VM because Kern relies on Linux kernel features such as unprivileged user namespaces and cgroup v2.
+
+---
+
+## 1. Install prerequisites
+
+### Linux
+
+On Debian/Ubuntu:
+
+```bash
+sudo apt update
+sudo apt install -y curl git
 ```
 
-The exact dependency revisions are stored in `lean/lake-manifest.json`.
+On other Linux distributions, install the equivalent `curl` and `git` packages.
 
-From the project directory:
+### macOS
+Install Xcode Command Line Tools if they are not already installed:
+```bash
+xcode-select --install
+```
+Git and curl are normally available on macOS. If needed, they can also be installed through Homebrew.
 
+## 2. Install Lean
+Lean is installed through **elan**, the Lean version manager.
+
+This is preferable to installing a fixed Lean version system-wide because elan automatically selects the toolchain required by each Lean project.
+
+### Linux and macOS
+Install elan:
+```bash
+curl https://elan.lean-lang.org/elan-init.sh -sSf | sh
+```
+Accept the default installation when prompted.
+
+Then load elan into the current shell:
+```bash
+source "$HOME/.elan/env"
+```
+
+Verify the installation:
+```bash
+elan --version
+lean --version
+lake --version
+```
+
+The project specifies its exact Lean toolchain in:
+```bash
+lean/lean-toolchain
+```
+
+Currently:
+```bash
+leanprover/lean4:v4.35.0-rc3
+```
+When working inside the project, elan automatically selects this toolchain.
+
+### Verify the project
+From the repository root:
 ```bash
 cd lean
 lake exe cache get
 lake env lean Main.lean
 ```
 
-`lake env` ensures that Lean uses the project's configured toolchain and dependencies. It is preferred rather than invoking `lean` directly.
+`lake exe cache get` downloads precompiled Mathlib artifacts when available, avoiding a full local rebuild of Mathlib.
 
----
+`lake env lean Main.lean` then checks the theorem using the project's configured Lean toolchain and dependencies.
 
-## 2. Kern
+A successful check exits with code `0`.
 
-Kern is used as the execution boundary for Lean.
+## 3. Install Pi
+Pi is the agent runtime used to interact with the LLM and the project tools.
 
-Check that it is available:
+### Recommended installation
+On Linux or macOS, use the official installer:
+```bash
+curl -fsSL https://pi.dev/install.sh | sh
+```
 
+Then open a new terminal if necessary and verify:
+```bash
+pi --version
+```
+
+### Start Pi
+Pi must be started from the **repository root**:
+```bash
+cd /path/to/lean_agent
+pi
+```
+Do not start Pi from the `lean/` directory.
+
+The current `lean_check` extension uses the Pi working directory as the project root and expects the Lean project at:
+```bash
+<project-root>/lean/
+```
+
+## 4. Install Kern
+Kern provides the isolated execution environment for Lean.
+
+### Linux
+
+Install Kern with the official installer:
+```bash
+curl -fsSL https://raw.githubusercontent.com/getkern/kern/main/install.sh | sh
+```
+
+The installer places the binary in:
+```bash
+~/.local/bin/kern
+```
+
+Make sure this directory is in your PATH:
+```bash
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+To make this permanent, add the line to your shell startup file, for example:
+```bash
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc
+```
+
+Then verify:
 ```bash
 which kern
 kern --version
 kern doctor
 ```
 
-Build the reproducible Lean image:
+Kern requires a Linux kernel with unprivileged user namespaces and cgroup v2.
 
+On Ubuntu 23.10 and newer, Kern may require an AppArmor profile to be installed before the first sandbox execution. kern doctor reports whether this is necessary.
+
+If requested by kern doctor:
+```bash
+kern doctor --apparmor-profile | sudo tee /etc/apparmor.d/kern >/dev/null
+sudo apparmor_parser -r /etc/apparmor.d/kern
+```
+
+### macOS
+
+Kern uses Linux kernel features and therefore runs inside a Linux VM on macOS.
+
+The simplest supported setup uses Colima:
+
+```bash
+brew install colima
+colima start
+```
+
+Enter the Colima VM:
+
+```bash
+colima ssh
+```
+
+Then install Kern inside the VM:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/getkern/kern/main/install.sh | sh
+```
+
+Verify:
+
+```bash
+kern --version
+kern doctor
+```
+
+All Kern commands used for this project should be run inside the Linux VM.
+
+> Note: because Kern is running inside a VM on macOS, the resource-limit behavior is not identical to native Linux. For reproducible resource measurements, Linux is therefore the preferred platform.
+
+
+## 5. Build the reproducible Lean/Kern image
+
+Once Lean and Kern are installed, build the project image.
+
+From the repository root:
 ```bash
 cd lean
 
@@ -140,32 +295,50 @@ The image contains:
 * pinned dependencies;
 * compiled Mathlib artifacts.
 
+The image is immutable during proof execution.
+
 The current theorem file remains outside the image and is mounted into the sandbox when Lean is executed.
 
 The current image is approximately 10.8 GB because it contains the Lean/Mathlib build environment. This should not be confused with the runtime memory requirement.
 
----
-
-## 3. Pi
-
-Pi should be started from the **repository root**, not from `lean/`.
-
+Verify the image:
 ```bash
-cd /path/to/lean_agent
-pi
+kern images
 ```
 
-The current `lean_check` extension determines the project root from `process.cwd()` and expects the Lean project to be located in:
+## 6. Verify the complete setup
 
-```text
-<project-root>/lean/
+From the repository root:
+```bash
+which pi
+which lake
+which kern
+
+pi --version
+lake --version
+kern --version
 ```
 
-The extension is therefore currently intended to be used with Pi launched from the repository root.
+Then verify Lean directly:
+```bash
+cd lean
+lake env lean Main.lean
+```
 
----
+And verify Kern:
+```bash
+kern box lean-test \
+  --image lean-agent:4.35.0-rc3 \
+  --memory 1g \
+  --net none \
+  --read-only \
+  --timeout 30 \
+  -- lake env lean Main.lean
+```
 
-## 4. Configure a custom LLM provider
+A successful execution should exit with code `0`.
+
+## 7. Configure a custom LLM provider
 
 Pi supports custom endpoints through:
 
@@ -188,7 +361,11 @@ RAGaRenn provides an OpenAI-compatible endpoint. For this project we configured 
 
 ### `~/.pi/agent/auth.json`
 
-If not already done, create you API key by navigating to [the Ragarenn web interface](https://ragarenn.eskemm-numerique.fr/sso/ch@t/app) and selecting the the `Account` tab within the settings. The key must start by `sk-`.
+If not already done, create you API key by navigating to [the Ragarenn web interface](https://ragarenn.eskemm-numerique.fr/sso/ch@t/app) and selecting the the `Account` tab within the settings. 
+The key must start with:
+```text
+sk-
+```
 
 Store the API key under the provider name:
 
@@ -201,7 +378,7 @@ Store the API key under the provider name:
 }
 ```
 
-The file should remain private. Pi normally creates `auth.json` with user-only permissions.
+The file should remain private.
 
 ### `~/.pi/agent/models.json`
 
@@ -229,7 +406,7 @@ Configure the provider and model:
 }
 ```
 
-Please refer to the Ragarenn web interface for adding more models. 
+Additional models available through RAGaRenn can be configured using the model information provided by the RAGaRenn interface.
 
 After starting Pi, the model can be selected with:
 
@@ -237,7 +414,7 @@ After starting Pi, the model can be selected with:
 /model
 ```
 
-*Warning*: the Ragarenn service is sometimes unavailable and thus likely to throw 503 errors. 
+>**Warning**: the RAGaRenn service may occasionally be unavailable and return HTTP 503 errors. This is an external service issue rather than a problem with the Lean/Kern setup.
 
 ### Alternative: environment variable
 
@@ -458,23 +635,6 @@ Human semantic verification
         ▼
 Accepted mathematical result
 ```
-
----
-
-# The Lean environment
-
-The project uses Lake for dependency management.
-
-The preferred command is:
-
-```bash
-cd lean
-lake env lean Main.lean
-```
-
-A successful check produces no error and exits with code `0`.
-
-The project does not currently rely on `lake build` for theorem experiments because there is no build target that needs to be produced. The relevant operation is checking the theorem source directly.
 
 ---
 

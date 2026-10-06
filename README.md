@@ -62,6 +62,7 @@ A Lean-accepted proof is still only a **candidate result**: human verification i
 ├── AGENTS.md
 ├── README.md
 ├── lean/
+│   ├── benchmarks/
 │   ├── Containerfile
 │   ├── Main.lean
 │   ├── lakefile.toml
@@ -485,6 +486,15 @@ by
 with a valid proof.
 
 The agent must **not** change the theorem statement.
+
+Refer to the `lean/benchmarks` folder for example theorem statements sorted by solving complexity.
+
+You can copy one of these benchmark files into `Main.lean` before prompting Pi to solve it:
+
+```bash
+cd lean
+cp benchmarks/level_2/sum_squares.lean Main.lean
+```
 
 ---
 

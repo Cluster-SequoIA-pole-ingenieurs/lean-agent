@@ -2,61 +2,91 @@
 
 Minimal local-first experiment using Pi as an agent to solve fixed Lean 4 theorems, with Lean providing formal verification and Kern providing isolated execution.
 
-## Goal
+The project investigates how far a deliberately small, local, security-conscious agent harness can go before introducing more sophisticated mechanisms such as planning, recursive decomposition, multi-agent workflows, or parallel proof search.
 
-The project investigates a deliberately small agent → verifier feedback loop before introducing more complex harness components such as planning, multi-agent workflows, or recursive proof search.
+---
 
-The current architecture is:
+## Overview
+
+The core loop is:
 
 ```text
-Human-fixed theorem
-        │
-        ▼
-       Pi
-        │
-        ▼
- modify Main.lean
-        │
-        ▼
-   lean_check / Lean
-        │
-        ▼
-      Kern
-        │
-        ▼
- Lean 4 + Mathlib
-        │
-        ▼
-   Lean result
-        │
-        ▼
-       Pi
-        │
-        └────── iterate ──────►
+                 Human
+
+                   │
+                   │ fixed theorem statement
+                   ▼
+              ┌─────────┐
+              │   Pi    │
+              │  Agent  │
+              └────┬────┘
+                   │
+                   │ modify proof
+                   ▼
+              lean_check
+                   │
+                   ▼
+              ┌─────────┐
+              │  Kern   │
+              │ sandbox │
+              └────┬────┘
+                   │
+                   ▼
+             Lean 4 + Mathlib
+                   │
+                   ▼
+              Lean result
+                   │
+                   └──────► Pi
+                              │
+                              └── iterate
 ```
 
-The human fixes the theorem statement. The agent may modify the proof, but the statement itself is authoritative and must not be changed.
+The **human fixes the mathematical statement**.
 
-A proof is considered successful only when Lean accepts it.
+The agent may modify the proof, but the theorem statement is authoritative and must not be changed.
+
+A proof is considered formally successful only when Lean accepts it.
+
+A Lean-accepted proof is still only a **candidate result**: human verification is required to determine whether the formal statement correctly represents the intended mathematics.
+
+---
 
 ## Project structure
 
 ```text
 .
-
+├── .pi/
+│   └── extensions/
+│       └── lean_check.ts
 ├── AGENTS.md
 ├── README.md
 ├── lean/
 │   ├── Containerfile
 │   ├── Main.lean
-│   ├── proof.lean
 │   ├── lakefile.toml
 │   ├── lake-manifest.json
 │   └── lean-toolchain
 └── runs/
 ```
 
-### Lean environment
+### Main components
+
+| Component        | Role                                                      |
+| ---------------- | --------------------------------------------------------- |
+| **Pi**           | Agent runtime and LLM interaction                         |
+| **lean_check**   | Controlled interface for checking Lean files              |
+| **DirectRunner** | Runs Lean directly through the project's Lake environment |
+| **KernRunner**   | Runs Lean inside an isolated Kern sandbox                 |
+| **Lean 4**       | Formal language and proof checker                         |
+| **Mathlib**      | Mathematical library                                      |
+| **Kern**         | Execution isolation and resource boundary                 |
+
+---
+
+# Setup
+
+## 1. Lean environment
 
 The Lean project is pinned to:
 
@@ -65,121 +95,33 @@ Lean 4.35.0-rc3
 Mathlib commit: 282fbb865d53622ef7f9ef29f6763a0327ee6b5f
 ```
 
-The exact dependency revisions are resolved in `lake-manifest.json`.
+The exact dependency revisions are stored in `lean/lake-manifest.json`.
 
-The project uses Lake for dependency management and execution. The preferred command for checking a theorem is:
+From the project directory:
 
 ```bash
+cd lean
+lake exe cache get
 lake env lean Main.lean
 ```
 
-`lake env` ensures that Lean runs with the project's configured toolchain and dependencies rather than relying on a global Lean environment.
+`lake env` ensures that Lean uses the project's configured toolchain and dependencies. It is preferred rather than invoking `lean` directly.
 
-## Current experiment
+---
 
-The theorem in `lean/Main.lean` is fixed by the human.
+## 2. Kern
 
-The agent may modify only its proof.
+Kern is used as the execution boundary for Lean.
 
-It must not:
-
-* change the theorem name;
-* change the hypotheses;
-* change the conclusion;
-* add or remove assumptions;
-* weaken or strengthen the statement;
-* replace the problem with an easier equivalent problem.
-
-The current experiment is intentionally small:
-
-1. inspect the theorem;
-2. propose or modify a proof;
-3. run Lean;
-4. inspect the actual Lean output;
-5. correct the proof if necessary;
-6. repeat until Lean accepts it or a genuine blocker is reached.
-
-The agent must not consider a proof successful merely because it looks plausible.
-
-## Pi feedback loop
-
-The first end-to-end experiment already demonstrated the core loop:
-
-```text
-LLM
- │
- ▼
-modify proof
- │
- ▼
-Lean
- │
- ├── error ──► LLM
- │              │
- │              └── modify proof
- │
- └── success
-```
-
-Pi was able to make an incorrect first attempt, inspect the resulting Lean error, revise the proof, and eventually obtain a proof accepted by Lean.
-
-This is the fundamental behavior the project aims to measure before adding more sophisticated agent architecture.
-
-## Lean verification
-
-For local development, from the `lean/` directory:
+Check that it is available:
 
 ```bash
-lake env lean Main.lean
+which kern
+kern --version
+kern doctor
 ```
 
-A successful check produces no error and exits with code `0`.
-
-The project does not currently rely on `lake build` for the theorem experiment because there is no build target that needs to be produced. The relevant operation is checking the theorem source directly with the project's Lake environment.
-
-## Kern sandbox
-
-The project now uses [Kern](https://github.com/getkern/kern) as the execution boundary for Lean.
-
-Kern provides rootless, kernel-enforced isolation with namespaces, cgroup resource limits, a read-only/overlay filesystem, and network isolation. It is therefore suitable for testing the project's local-first execution model.
-
-The intended separation is:
-
-```text
-IMMUTABLE IMAGE
-┌──────────────────────────────────┐
-│ Lean 4.35.0-rc3                 │
-│ Lake                             │
-│ Mathlib                          │
-│ Mathlib build cache              │
-│ pinned dependencies              │
-└────────────────┬─────────────────┘
-                 │
-                 │ current theorem
-                 ▼
-          Main.lean / workspace
-                 │
-                 ▼
-        lake env lean Main.lean
-```
-
-The image contains the execution environment.
-
-The theorem/proof being worked on should remain outside the image and eventually be mounted into the sandbox. This allows Pi to modify the proof without rebuilding the Lean environment.
-
-## Reproducible Lean image
-
-The image is built from:
-
-```text
-lean/Containerfile
-```
-
-It installs Lean through `elan`, copies the project configuration and manifest, retrieves the precompiled Mathlib cache, and verifies the project during the image build.
-
-Mathlib recommends `lake exe cache get` to retrieve precompiled `.olean` artifacts rather than recompiling Mathlib from scratch.
-
-Build:
+Build the reproducible Lean image:
 
 ```bash
 cd lean
@@ -190,88 +132,383 @@ kern build \
   .
 ```
 
-The resulting image currently has a size of approximately:
+The image contains:
 
-```text
-lean-agent:4.35.0-rc3    10.8G
-```
+* the Lean toolchain;
+* Lake;
+* Mathlib;
+* pinned dependencies;
+* compiled Mathlib artifacts.
 
-The large image size is expected: it contains the Lean toolchain, Mathlib, and its compiled artifacts. Image size should not be confused with runtime memory consumption.
+The current theorem file remains outside the image and is mounted into the sandbox when Lean is executed.
 
-## Running Lean inside Kern
+The current image is approximately 10.8 GB because it contains the Lean/Mathlib build environment. This should not be confused with the runtime memory requirement.
 
-The image has been successfully tested through Kern.
+---
 
-A representative proof execution is:
+## 3. Pi
+
+Pi should be started from the **repository root**, not from `lean/`.
 
 ```bash
-kern box lean-test \
-  --image lean-agent:4.35.0-rc3 \
-  --memory 1g \
-  --net none \
-  --read-only \
-  --timeout 30 \
-  --verbose \
-  -- lake env lean Main.lean
+cd /path/to/lean_agent
+pi
 ```
 
-The default Kern memory limit was insufficient and caused the Linux OOM killer to terminate the Lean workload. Increasing the box limit to 1 GiB was sufficient for the current theorem.
-
-The current validated execution constraints are therefore:
+The current `lean_check` extension determines the project root from `process.cwd()` and expects the Lean project to be located in:
 
 ```text
-network:       isolated / no outbound network
-filesystem:    read-only
-timeout:       30 seconds
-memory:        1 GiB minimum validated
+<project-root>/lean/
 ```
 
-This is an important distinction from the image build: the build requires considerably more resources, while the actual theorem check currently works within a 1 GiB memory cap.
+The extension is therefore currently intended to be used with Pi launched from the repository root.
 
-Kern's resource limits are part of the experimental setup rather than merely an implementation detail.
+---
 
-## Security boundary
+## 4. Configure a custom LLM provider
 
-The intended execution model is:
+Pi supports custom endpoints through:
 
 ```text
-Pi / LLM
-   │
-   │ candidate proof
-   ▼
+~/.pi/agent/models.json
+```
+
+Credentials can be stored in:
+
+```text
+~/.pi/agent/auth.json
+```
+
+Do **not** commit `auth.json` or API keys to the repository.
+
+### Example: RAGaRenn
+
+RAGaRenn provides an OpenAI-compatible endpoint. For this project we configured it using the OpenAI Chat Completions protocol.
+
+
+### `~/.pi/agent/auth.json`
+
+If not already done, create you API key by navigating to [the Ragarenn web interface](https://ragarenn.eskemm-numerique.fr/sso/ch@t/app) and selecting the the `Account` tab within the settings. The key must start by `sk-`.
+
+Store the API key under the provider name:
+
+```json
+{
+  "rennes": {
+    "type": "api_key",
+    "key": "YOUR_RENNES_API_KEY"
+  }
+}
+```
+
+The file should remain private. Pi normally creates `auth.json` with user-only permissions.
+
+### `~/.pi/agent/models.json`
+
+Configure the provider and model:
+
+```json
+{
+  "providers": {
+    "rennes": {
+      "baseUrl": "https://ragarenn.eskemm-numerique.fr/sso/ch@t/api",
+      "api": "openai-completions",
+      "apiKey": "YOUR_RENNES_API_KEY",
+      "models": [
+        {
+          "id": "mistral-small-4-119b-reasoning",
+          "name": "Mistral Small Reasoning (Rennes)",
+          "api": "openai-completions",
+          "reasoning": true,
+          "contextWindow": 128000,
+          "type": "chat"
+        }
+      ]
+    }
+  }
+}
+```
+
+Please refer to the Ragarenn web interface for adding more models. 
+
+After starting Pi, the model can be selected with:
+
+```text
+/model
+```
+
+*Warning*: the Ragarenn service is sometimes unavailable and thus likely to throw 503 errors. 
+
+### Alternative: environment variable
+
+Credentials can also be supplied through an environment variable instead of storing them in `auth.json`. For example:
+
+```bash
+export RENNES_API_KEY="YOUR_RENNES_API_KEY"
+```
+
+and reference the variable from the model configuration:
+
+```json
+{
+  "providers": {
+    "rennes": {
+      "baseUrl": "YOUR_RAGARENN_BASE_URL",
+      "api": "openai-completions",
+      "apiKey": "$RENNES_API_KEY",
+      "models": [
+        {
+          "id": "mistral-small-4-119b-reasoning",
+          "name": "Mistral Small Reasoning (Rennes)",
+          "api": "openai-completions",
+          "reasoning": true,
+          "contextWindow": 128000,
+          "type": "chat"
+        }
+      ]
+    }
+  }
+}
+```
+
+This is particularly convenient for machines where credentials should not be persisted by Pi.
+
+---
+
+# Using the agent
+
+This section is intended for someone who wants to give the system a mathematical problem rather than work on the infrastructure.
+
+## 1. Write the theorem in `lean/Main.lean`
+
+The theorem statement must be written and fixed by the human.
+
+For example:
+
+```lean
+import Mathlib
+
+example (a b c : ℝ) : a * b * c = b * (a * c) := by
+  sorry
+```
+
+The important part is the proposition:
+
+```lean
+(a b c : ℝ) : a * b * c = b * (a * c)
+```
+
+The agent is responsible for replacing:
+
+```lean
+by
+  sorry
+```
+
+with a valid proof.
+
+The agent must **not** change the theorem statement.
+
+---
+
+## 2. Start Pi from the repository root
+
+```bash
+cd /path/to/lean_agent
+pi
+```
+
+Select the desired model.
+
+The agent has access to the `lean_check` tool.
+
+---
+
+## 3. Ask the agent to solve the theorem
+
+A typical prompt is:
+
+```text
+Solve the theorem in lean/Main.lean.
+
+Use lean_check to verify every proof attempt.
+If Lean reports an error, inspect the error and iterate.
+Do not consider the theorem solved until Lean accepts the proof.
+```
+
+The expected loop is:
+
+```text
+Read theorem
+    │
+    ▼
+Propose proof
+    │
+    ▼
+Modify Main.lean
+    │
+    ▼
 lean_check
-   │
-   ▼
-Kern sandbox
-   │
-   ├── no outbound network
-   ├── read-only root filesystem
-   ├── CPU / memory limits
-   ├── process limits
-   └── isolated namespaces
-   │
-   ▼
-Lean 4 + Mathlib
-   │
-   ▼
-verified / rejected proof
+    │
+    ├── error ──► inspect Lean error
+    │                 │
+    │                 ▼
+    │             revise proof
+    │                 │
+    │                 └──────► lean_check
+    │
+    └── success
 ```
 
-The LLM should not be given unrestricted control over the host shell as part of the final architecture.
+The agent can therefore make several unsuccessful attempts before reaching a proof accepted by Lean.
 
-In particular, a future `lean_check` interface should expose a constrained operation such as:
+---
+
+## 4. Choosing the execution backend
+
+`lean_check` extension currently supports two runners.
+
+### Direct execution
 
 ```text
-lean_check(file="Main.lean")
+runner = "direct"
 ```
 
-rather than allowing the model to provide an arbitrary shell command.
+This executes:
 
-The checker itself should determine how Lean is executed inside Kern.
+```text
+lake env lean Main.lean
+```
 
-## Current `lean_check` design
+directly on the host.
 
-A minimal `lean_check` extension has already been prototyped with explicit result states:
+### Kern execution
+
+```text
+runner = "kern"
+```
+
+This executes Lean inside the reproducible Kern environment.
+
+Conceptually:
+
+```text
+lean_check
+    │
+    ▼
+Kern box
+    │
+    ▼
+lake env lean Main.lean
+```
+
+The Kern runner currently uses:
+
+```text
+network:    disabled
+filesystem: read-only
+timeout:    30 seconds
+memory:     1 GiB
+```
+
+Only the current Lean source file is mounted into the image. The Lean/Mathlib environment remains immutable.
+
+The agent interface is the same regardless of the selected runner.
+
+---
+
+## 5. Human verification
+
+A successful Lean check means:
+
+```text
+Lean kernel accepted the proof
+```
+
+It does **not** automatically mean:
+
+```text
+The intended mathematical theorem was formalized correctly.
+```
+
+A human reviewer should therefore check:
+
+* Does the Lean statement represent the intended mathematical problem?
+* Are the hypotheses correct?
+* Are any assumptions missing?
+* Has the problem accidentally been weakened?
+* Does the formalization contain an unintended loophole?
+* Does the proof establish the result that was actually intended?
+* Is the result mathematically meaningful?
+
+The project deliberately separates:
+
+```text
+Formal verification
+        │
+        ▼
+Lean accepts proof
+        │
+        ▼
+Candidate result
+        │
+        ▼
+Human semantic verification
+        │
+        ▼
+Accepted mathematical result
+```
+
+---
+
+# The Lean environment
+
+The project uses Lake for dependency management.
+
+The preferred command is:
+
+```bash
+cd lean
+lake env lean Main.lean
+```
+
+A successful check produces no error and exits with code `0`.
+
+The project does not currently rely on `lake build` for theorem experiments because there is no build target that needs to be produced. The relevant operation is checking the theorem source directly.
+
+---
+
+# Kern execution model
+
+The Lean environment is separated from the mutable theorem being developed.
+
+```text
+Immutable image
+┌─────────────────────────────────────┐
+│ Lean 4.35.0-rc3                    │
+│ Lake                                │
+│ Mathlib                             │
+│ pinned dependencies                 │
+│ compiled build artifacts            │
+└──────────────────┬──────────────────┘
+                   │
+                   │ mount Main.lean :ro
+                   ▼
+             /workspace/
+                   │
+                   ▼
+          lake env lean Main.lean
+```
+
+This means that changing a proof does not require rebuilding the image.
+
+The image is built once, while the current theorem/proof can be changed repeatedly by Pi.
+
+---
+
+# `lean_check`
+
+The current extension exposes structured execution results:
 
 ```text
 success
@@ -281,69 +518,72 @@ cancelled
 infrastructure_error
 ```
 
-The current direct execution path is conceptually:
+The interface is deliberately small.
 
 ```text
-Pi
- │
- ▼
-lean_check
- │
- ▼
-lake env lean Main.lean
+                 lean_check
+                     │
+              ┌──────┴──────┐
+              │             │
+        DirectRunner    KernRunner
+              │             │
+              ▼             ▼
+       lake env lean    Kern → Lean
 ```
 
-The next execution backend is:
+This allows the agent-facing interface to remain stable while the execution backend changes.
 
-```text
-Pi
- │
- ▼
-lean_check
- │
- ▼
-Kern
- │
- ▼
-lake env lean Main.lean
-```
+It also makes it possible to compare:
 
-The `lean_check` interface should eventually hide the difference between these runners:
+* direct execution overhead;
+* Kern startup overhead;
+* Lean execution time;
+* failure rates;
+* timeout behavior;
+* resource consumption.
 
-```text
-lean_check
-   │
-   ├── DirectRunner
-   │       └── Lean
-   │
-   └── KernRunner
-           └── Kern → Lean
-```
+---
 
-This will make it possible to compare direct and sandboxed execution while keeping the agent interface unchanged.
+# Evaluation
 
-## Initial validation
+The project distinguishes several levels of success.
 
-The current prototype has validated:
+## 1. Formal success
 
-* Pi can autonomously iterate on a Lean proof;
-* Lean detects incorrect proof attempts;
-* Pi can use Lean's error output to revise the proof;
-* the Lean project is pinned to a reproducible Lean/Mathlib environment;
-* Mathlib's precompiled build cache can be embedded in the execution image;
-* the Lean image builds successfully with Kern;
-* Lean can execute inside a Kern box;
-* outbound networking can be disabled;
-* the filesystem can be made read-only;
-* the Lean workload respects Kern's memory limit;
-* a 1 GiB memory cap is sufficient for the current theorem;
-* a 30-second execution timeout is supported.
+Lean accepts the generated proof.
 
-These are infrastructure milestones, not yet evidence of performance on difficult mathematics.
+## 2. Specification fidelity
 
-## Experimental ladder
+The proof solves the theorem that the human actually intended to state.
 
-The project will grow incrementally:
+## 3. Human acceptance
+
+A human reviewer considers the formalization and proof acceptable.
+
+## 4. Research usefulness
+
+For open problems, a result may be partial or conditional and still constitute useful progress.
+
+Potential metrics include:
+
+* proof success rate;
+* number of proof attempts;
+* number of Lean checks;
+* number and type of Lean errors;
+* iterations to success;
+* wall-clock time;
+* Lean execution time;
+* token usage;
+* timeout rate;
+* sandbox startup overhead;
+* memory consumption;
+* human acceptance rate.
+
+---
+
+# Experimental roadmap
+
+The project is intentionally developed incrementally.
 
 ### Stage 1 — Minimal agent loop
 
@@ -351,190 +591,127 @@ The project will grow incrementally:
 Pi + LLM + Lean
 ```
 
-Already demonstrated.
-
-### Stage 2 — Structured Lean checker
+### Stage 2 — Structured checker
 
 ```text
 Pi + LLM
-      │
-      ▼
+     │
+     ▼
 lean_check
-      │
-      ▼
+     │
+     ▼
 Lean
 ```
-
-The checker provides structured success/error/timeout results.
 
 ### Stage 3 — Sandboxed execution
 
 ```text
 Pi + LLM
-      │
-      ▼
+     │
+     ▼
 lean_check
-      │
-      ▼
+     │
+     ▼
 Kern
-      │
-      ▼
+     │
+     ▼
 Lean + Mathlib
 ```
 
-The Kern execution path is now working.
-
 ### Stage 4 — Instrumentation
 
-Record:
-
-* proof attempts;
-* Lean checks;
-* Lean errors;
-* number of iterations;
-* wall-clock time;
-* Lean execution time;
-* timeout rate;
-* memory limit;
-* token usage;
-* sandbox startup overhead.
+Measure proof attempts, Lean checks, errors, timing, tokens, and sandbox overhead.
 
 ### Stage 5 — Human verification
 
-A Lean-accepted proof becomes a **candidate result**.
-
-Human reviewers then assess:
-
-* whether the formal statement corresponds to the intended mathematical problem;
-* whether assumptions are appropriate;
-* whether the proof is mathematically meaningful;
-* whether the formalization contains unintended loopholes;
-* whether the result is worth retaining.
-
-Kernel acceptance and human acceptance are therefore separate evaluation layers.
+Introduce a structured review process separating Lean acceptance from human acceptance.
 
 ### Stage 6 — Larger evaluations
 
 Evaluate on:
 
 * standard Lean/formal-mathematics benchmarks;
-* collections of progressively harder theorems;
+* progressively harder theorem collections;
 * selected open problems;
-* partial or conditional formalizations where appropriate.
+* partial or conditional formalizations.
 
-Only after the minimal system is measured should more sophisticated agent mechanisms be introduced.
+### Stage 7 — More sophisticated agents
 
-## Future architecture
-
-The longer-term target is:
-
-```text
-                 Human
-                   │
-                   │ fixed statement
-                   ▼
-             ┌───────────┐
-             │    Pi     │
-             │  Agent    │
-             └─────┬─────┘
-                   │
-                   ▼
-             ┌───────────┐
-             │lean_check │
-             └─────┬─────┘
-                   │
-                   ▼
-             ┌───────────┐
-             │   Kern    │
-             │  sandbox  │
-             └─────┬─────┘
-                   │
-                   ▼
-          ┌─────────────────┐
-          │ Lean 4 + Mathlib│
-          └────────┬────────┘
-                   │
-                   ▼
-              Lean result
-                   │
-                   ▼
-                  Pi
-                   │
-              iterations
-                   │
-                   ▼
-          Candidate proof
-                   │
-                   ▼
-              Human review
-```
-
-Potential later extensions include:
+Only after the minimal system has been measured, consider:
 
 * subgoal tracking;
-* structured proof-state extraction;
-* proof planning and decomposition;
+* proof-state extraction;
+* proof planning;
+* recursive decomposition;
 * persistent experiment logs;
-* multiple proof attempts;
 * parallel proof search;
-* reviewer/critic agents;
+* critic/reviewer agents;
 * local open-weight LLMs;
-* benchmark evaluation;
-* human-acceptance measurements.
+* multi-agent workflows.
 
-These are deliberately postponed until the minimal loop and its execution characteristics are understood.
+---
 
-## Design principles
+# Design principles
 
-The project currently follows these principles:
+### 1. Human-fixed specification
 
-1. **Human-fixed specification**
-   The theorem statement is fixed before the agent starts.
+The theorem statement is fixed before the agent starts.
 
-2. **Formal verification**
-   A candidate proof is successful only if Lean's kernel accepts it.
+The agent must not silently modify, weaken, strengthen, or replace the problem.
 
-3. **Human semantic verification**
-   Lean acceptance does not replace human judgment about the statement and its mathematical meaning.
+### 2. Formal verification
 
-4. **Local-first execution**
-   Proof runs should not require external services or outbound network access.
+A candidate proof is successful only when Lean accepts it.
 
-5. **Explicit security boundary**
-   Model-generated code should execute inside Kern rather than directly on the host.
+### 3. Human semantic verification
 
-6. **Reproducibility**
-   Lean, Mathlib, and dependency versions are pinned.
+Lean acceptance does not replace human judgment about the mathematical statement or its meaning.
 
-7. **Minimalism**
-   Do not introduce sophisticated agent infrastructure until simpler mechanisms have been measured.
+### 4. Local-first execution
 
-8. **Separation of environment and problem**
-   The immutable execution image contains Lean/Mathlib; the current theorem/proof remains mutable.
+Proof runs should not require external services or outbound network access.
 
-## Status
+### 5. Explicit security boundary
 
-**Current status: early working prototype**
+Model-generated code should execute inside Kern rather than directly on the host.
+
+### 6. Reproducibility
+
+Lean, Mathlib, and dependency versions are pinned.
+
+### 7. Separation of environment and problem
+
+The immutable image contains Lean and Mathlib; the current theorem and proof remain mutable.
+
+### 8. Minimalism
+
+Sophisticated agent mechanisms should only be introduced after simpler mechanisms have been measured.
+
+---
+
+# Status
+
+**Current status: working early prototype**
 
 ```text
 ✓ Lean 4.35.0-rc3 + Mathlib environment
 ✓ Exact dependency manifest
 ✓ Pi theorem-solving loop
 ✓ Lean error → Pi iteration loop
-✓ Structured lean_check prototype
-✓ Kern installation and host validation
+✓ lean_check Pi extension
+✓ DirectRunner
 ✓ Reproducible Lean/Kern image
-✓ Lean execution inside Kern
-✓ Network isolation
-✓ Read-only execution
-✓ 30 s timeout
-✓ 1 GiB memory cap validated
-□ Mount mutable theorem workspace into immutable image
-□ Kern-backed lean_check runner
+✓ Mutable Main.lean mounted into immutable image
+✓ KernRunner
+
 □ Experiment logging
 □ Baseline metrics
-□ Local LLM
 □ Human verification workflow
+□ Local LLM
 □ Benchmark evaluation
 □ Open-problem experiments
 ```
+
+The current prototype demonstrates the infrastructure and feedback loop.
+
+It does **not yet demonstrate strong performance on difficult mathematics**. The next objective is to measure the minimal system before adding additional agent complexity.

@@ -488,6 +488,11 @@ with a valid proof.
 The agent must **not** change the theorem statement.
 
 Refer to the `lean/benchmarks` folder for example theorem statements sorted by solving complexity.
+* Level 0 — basic proofs
+* Level 1 — algebra / inequalities
+* Level 2 — induction / finite sums / parity
+* Level 3 — gcd / divisibility / primes
+* Level 4 — existence / infinity / pigeonhole
 
 You can copy one of these benchmark files into `Main.lean` before prompting Pi to solve it:
 

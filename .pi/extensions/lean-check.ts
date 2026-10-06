@@ -4,101 +4,180 @@ import { execFile } from "node:child_process";
 import path from "node:path";
 
 
-function runLean(
+const LAKE_BIN = process.env.LEAN_LAKE_BIN ?? "lake";
+const KERN_BIN = process.env.KERN_BIN ?? "kern";
+
+
+type CheckStatus =
+  | "success"
+  | "error"
+  | "timeout"
+  | "cancelled"
+  | "infrastructure_error";
+
+type CheckResult = {
+  status: CheckStatus;
+  exit_code: number | null;
+  stdout: string;
+  stderr: string;
+};
+
+function runProcess(
+  command: string,
   args: string[],
   cwd: string,
   timeoutMs: number,
   signal: AbortSignal,
-): Promise<{
-  status: "success" | "error" | "timeout" | "cancelled" | "infrastructure_error";
-  exit_code: number | null;
-  stdout: string;
-  stderr: string;
-}> {
+): Promise<CheckResult> {
   return new Promise((resolve) => {
     let settled = false;
 
-    const finish = (
-      result: {
-        status: "success" | "error" | "timeout" | "cancelled" | "infrastructure_error";
-        exit_code: number | null;
-        stdout: string;
-        stderr: string;
-      },
-    ) => {
+    const finish = (result: CheckResult) => {
       if (settled) return;
       settled = true;
       resolve(result);
     };
 
     const child = execFile(
-    "lake",
-    args,
-    {
+      command,
+      args,
+      {
         cwd,
         timeout: timeoutMs,
         maxBuffer: 1024 * 1024,
-    },
-    (error, stdout, stderr) => {
+      },
+      (error, stdout, stderr) => {
         if (!error) {
-        finish({
+          finish({
             status: "success",
             exit_code: 0,
             stdout,
             stderr,
-        });
-        return;
+          });
+          return;
         }
 
         const err = error as NodeJS.ErrnoException & {
-        killed?: boolean;
-        signal?: NodeJS.Signals;
+          killed?: boolean;
+          signal?: NodeJS.Signals;
         };
 
         if (err.code === "ETIMEDOUT" || err.killed) {
-        finish({
+          finish({
             status: "timeout",
             exit_code: null,
             stdout,
             stderr,
-        });
-        return;
+          });
+          return;
         }
 
         if (typeof err.code === "number") {
-        finish({
+          finish({
             status: "error",
             exit_code: err.code,
             stdout,
             stderr,
-        });
-        return;
+          });
+          return;
         }
 
         finish({
-        status: "infrastructure_error",
-        exit_code: null,
-        stdout,
-        stderr: err.message,
+          status: "infrastructure_error",
+          exit_code: null,
+          stdout,
+          stderr: err.message,
         });
-    },
+      },
     );
 
     signal.addEventListener(
-    "abort",
-    () => {
+      "abort",
+      () => {
         child.kill("SIGTERM");
 
         finish({
-        status: "cancelled",
-        exit_code: null,
-        stdout: "",
-        stderr: "Lean check cancelled.",
+          status: "cancelled",
+          exit_code: null,
+          stdout: "",
+          stderr: "Lean check cancelled.",
         });
-    },
-    { once: true },
+      },
+      { once: true },
     );
   });
+}
+
+function runLean(
+  file: string,
+  leanRoot: string,
+  timeoutMs: number,
+  signal: AbortSignal,
+): Promise<CheckResult> {
+  return runProcess(
+    LAKE_BIN,
+    ["env", "lean", file],
+    leanRoot,
+    timeoutMs,
+    signal,
+  );
+}
+
+function runKern(
+  filePath: string,
+  leanRoot: string,
+  timeoutMs: number,
+  signal: AbortSignal,
+): Promise<CheckResult> {
+  /*
+   * The Kern image already contains:
+   *   - lean-toolchain
+   *   - lakefile.toml
+   *   - lake-manifest.json
+   *   - .lake/packages
+   *   - .lake/build
+   *
+   * Only the theorem file is mounted from the host.
+   */
+
+  const relativePath = path.relative(leanRoot, filePath);
+
+  const kernTimeoutSeconds = Math.max(1, Math.ceil(timeoutMs / 1000));
+
+  const kernArgs = [
+    "box",
+    "lean-check",
+    "--image",
+    "lean-agent:4.35.0-rc3",
+    "--memory",
+    "1g",
+    "--net",
+    "none",
+    "--read-only",
+    "--timeout",
+    String(kernTimeoutSeconds),
+
+    // Only expose the requested Lean file.
+    "--volume",
+    `${filePath}:/workspace/${relativePath}:ro`,
+
+    "--workdir",
+    "/workspace",
+
+    "--",
+    "lake",
+    "env",
+    "lean",
+    relativePath,
+  ];
+
+  return runProcess(
+    KERN_BIN,
+    kernArgs,
+    leanRoot,
+    timeoutMs + 3000,
+    signal,
+  );
 }
 
 export default function (pi: ExtensionAPI) {
@@ -108,19 +187,28 @@ export default function (pi: ExtensionAPI) {
     label: "Lean Check",
 
     description:
-      "Check a Lean 4 file using the project's Lake environment.",
+      "Check a Lean 4 file using either the project's Lake environment directly or an isolated Kern sandbox.",
 
     parameters: Type.Object({
       file: Type.String({
-        description: "Path to a Lean file inside the project's lean/ directory.",
+        description:
+          "Path to a Lean file inside the project's lean/ directory.",
       }),
+
+      runner: Type.Optional(
+        Type.Union([
+          Type.Literal("direct"),
+          Type.Literal("kern"),
+        ]),
+      ),
+
       timeout_ms: Type.Optional(
         Type.Number({
-        description: "Maximum execution time in milliseconds.",
-        minimum: 100,
-        maximum: 120000,
+          description: "Maximum execution time in milliseconds.",
+          minimum: 100,
+          maximum: 120000,
         }),
-    ),
+      ),
     }),
 
     async execute(_toolCallId, params, _signal, _onUpdate, _ctx) {
@@ -134,6 +222,7 @@ export default function (pi: ExtensionAPI) {
       const relativePath = path.relative(leanRoot, filePath);
 
       const timeoutMs = params.timeout_ms ?? 30000;
+      const runner = params.runner ?? "direct";
 
       if (
         relativePath.startsWith("..") ||
@@ -151,41 +240,52 @@ export default function (pi: ExtensionAPI) {
             status: "error",
             exit_code: -1,
             stdout: "",
-            stderr: "File must be a .lean file inside the project's lean/ directory.",
+            stderr:
+              "File must be a .lean file inside the project's lean/ directory.",
             duration_ms: Date.now() - started,
+            runner,
           },
         };
       }
 
       try {
-        const result = await runLean(
-            ["env", "lean", relativePath],
-            leanRoot,
-            timeoutMs,
-            _signal,
-        );
+        const result =
+          runner === "kern"
+            ? await runKern(
+                filePath,
+                leanRoot,
+                timeoutMs,
+                _signal,
+              )
+            : await runLean(
+                relativePath,
+                leanRoot,
+                timeoutMs,
+                _signal,
+              );
 
         return {
-        content: [
+          content: [
             {
-            type: "text",
-            text: [
+              type: "text",
+              text: [
                 `Lean check: ${result.status}`,
+                `Runner: ${runner}`,
                 `File: ${params.file}`,
                 `Exit code: ${result.exit_code ?? "none"}`,
                 result.stdout ? `\nstdout:\n${result.stdout}` : "",
                 result.stderr ? `\nstderr:\n${result.stderr}` : "",
-            ].join("\n"),
+              ].join("\n"),
             },
-        ],
-
-        details: {
+          ],
+          details: {
             status: result.status,
+            runner,
             exit_code: result.exit_code,
             stdout: result.stdout,
             stderr: result.stderr,
             duration_ms: Date.now() - started,
-        },
+          },
         };
       } catch (error: any) {
         return {
@@ -193,17 +293,19 @@ export default function (pi: ExtensionAPI) {
             {
               type: "text",
               text: [
-                `Lean rejected ${params.file}.`,
+                `Lean check failed for ${params.file}.`,
+                `Runner: ${runner}`,
                 error.stderr ? `\n${error.stderr}` : "",
                 error.stdout ? `\n${error.stdout}` : "",
               ].join(""),
             },
           ],
           details: {
-            status: "error",
-            exit_code: error.code ?? 1,
+            status: "infrastructure_error",
+            runner,
+            exit_code: null,
             stdout: error.stdout ?? "",
-            stderr: error.stderr ?? "",
+            stderr: error.stderr ?? error.message ?? "",
             duration_ms: Date.now() - started,
           },
         };

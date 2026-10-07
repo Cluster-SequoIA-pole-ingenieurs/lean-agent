@@ -68,7 +68,7 @@ A Lean-accepted proof is still only a **candidate result**: human verification i
 │   ├── lakefile.toml
 │   ├── lake-manifest.json
 │   └── lean-toolchain
-└── runs/
+└── experiments/
 ```
 
 ### Main components

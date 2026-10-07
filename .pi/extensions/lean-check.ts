@@ -1,7 +1,10 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "@sinclair/typebox";
 import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import path from "node:path";
+
+import { logExperimentEvent } from "./lib/experiment-log.ts";
 
 
 const LAKE_BIN = process.env.LEAN_LAKE_BIN ?? "lake";
@@ -213,6 +216,7 @@ export default function (pi: ExtensionAPI) {
 
     async execute(_toolCallId, params, _signal, _onUpdate, _ctx) {
       const started = Date.now();
+      const checkId = randomUUID();
 
       const projectRoot = process.cwd();
       const leanRoot = path.resolve(projectRoot, "lean");
@@ -229,6 +233,22 @@ export default function (pi: ExtensionAPI) {
         path.isAbsolute(relativePath) ||
         !relativePath.endsWith(".lean")
       ) {
+
+        const durationMs = Date.now() - started;
+
+        await logExperimentEvent(projectRoot, {
+          event: "lean_check",
+          check_id: checkId,
+          timestamp: new Date().toISOString(),
+          file: params.file,
+          runner,
+          timeout_ms: timeoutMs,
+          status: "error",
+          exit_code: -1,
+          duration_ms: durationMs,
+          stderr: "File must be a .lean file inside the project's lean/ directory.",
+        });
+
         return {
           content: [
             {
@@ -242,7 +262,7 @@ export default function (pi: ExtensionAPI) {
             stdout: "",
             stderr:
               "File must be a .lean file inside the project's lean/ directory.",
-            duration_ms: Date.now() - started,
+            duration_ms: durationMs,
             runner,
           },
         };
@@ -264,6 +284,22 @@ export default function (pi: ExtensionAPI) {
                 _signal,
               );
 
+        const durationMs = Date.now() - started;
+
+        await logExperimentEvent(projectRoot, {
+          event: "lean_check",
+          check_id: checkId,
+          timestamp: new Date().toISOString(),
+          file: params.file,
+          runner,
+          timeout_ms: timeoutMs,
+          status: result.status,
+          exit_code: result.exit_code,
+          duration_ms: durationMs,
+          stdout: result.stdout || undefined,
+          stderr: result.stderr || undefined,
+        });
+
         return {
           content: [
             {
@@ -284,10 +320,26 @@ export default function (pi: ExtensionAPI) {
             exit_code: result.exit_code,
             stdout: result.stdout,
             stderr: result.stderr,
-            duration_ms: Date.now() - started,
+            duration_ms: durationMs,
           },
         };
       } catch (error: any) {
+        const durationMs = Date.now() - started;
+
+        await logExperimentEvent(projectRoot, {
+          event: "lean_check",
+          check_id: checkId,
+          timestamp: new Date().toISOString(),
+          file: params.file,
+          runner,
+          timeout_ms: timeoutMs,
+          status: "infrastructure_error",
+          exit_code: null,
+          duration_ms: durationMs,
+          stdout: error.stdout ?? undefined,
+          stderr: error.stderr ?? error.message ?? undefined,
+        });
+
         return {
           content: [
             {
@@ -306,7 +358,7 @@ export default function (pi: ExtensionAPI) {
             exit_code: null,
             stdout: error.stdout ?? "",
             stderr: error.stderr ?? error.message ?? "",
-            duration_ms: Date.now() - started,
+            duration_ms: durationMs,
           },
         };
       }

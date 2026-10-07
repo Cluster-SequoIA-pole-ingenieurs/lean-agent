@@ -58,30 +58,41 @@ A Lean-accepted proof is still only a **candidate result**: human verification i
 .
 ├── .pi/
 │   └── extensions/
-│       └── lean_check.ts
+│       ├── lean-check.ts
+│       └── lib/
+│           └── experiment-log.ts
 ├── AGENTS.md
 ├── README.md
 ├── lean/
 │   ├── benchmarks/
+│   │   ├── level_0/
+│   │   ├── level_1/
+│   │   ├── level_2/
+│   │   ├── level_3/
+│   │   └── level_4/
 │   ├── Containerfile
 │   ├── Main.lean
 │   ├── lakefile.toml
 │   ├── lake-manifest.json
 │   └── lean-toolchain
 └── experiments/
+    └── events.jsonl
 ```
 
 ### Main components
 
-| Component        | Role                                                      |
-| ---------------- | --------------------------------------------------------- |
-| **Pi**           | Agent runtime and LLM interaction                         |
-| **lean_check**   | Controlled interface for checking Lean files              |
-| **DirectRunner** | Runs Lean directly through the project's Lake environment |
-| **KernRunner**   | Runs Lean inside an isolated Kern sandbox                 |
-| **Lean 4**       | Formal language and proof checker                         |
-| **Mathlib**      | Mathematical library                                      |
-| **Kern**         | Execution isolation and resource boundary                 |
+| Component          | Role                                                      |
+| ------------------ | --------------------------------------------------------- |
+| **Pi**             | Agent runtime and LLM interaction                         |
+| **lean_check**     | Controlled interface for checking Lean files              |
+| **DirectRunner**   | Runs Lean directly through the project's Lake environment |
+| **KernRunner**     | Runs Lean inside an isolated Kern sandbox                 |
+| **Lean 4**         | Formal language and proof checker                         |
+| **Mathlib**        | Mathematical library                                      |
+| **Kern**           | Execution isolation and resource boundary                 |
+| **experiment-log** | Records raw experiment and Lean-check events              |
+| **benchmarks/**    | Immutable corpus of theorem-proving tasks                 |
+
 
 ---
 
@@ -457,9 +468,92 @@ This is particularly convenient for machines where credentials should not be per
 
 This section is intended for someone who wants to give the system a mathematical problem rather than work on the infrastructure.
 
-## 1. Write the theorem in `lean/Main.lean`
+## 1. Solve a benchmark
 
-The theorem statement must be written and fixed by the human.
+The repository contains a small benchmark suite organized by increasing difficulty:
+
+```text
+lean/benchmarks/
+├── level_0/
+├── level_1/
+├── level_2/
+├── level_3/
+└── level_4/
+```
+
+The benchmark files are **immutable reference problems**. They must never be modified during an experiment.
+
+The working theorem is instantiated in:
+
+```text
+lean/Main.lean
+```
+
+The preferred workflow is to give Pi the benchmark path directly.
+
+For example:
+
+```text
+Solve benchmarks/level_2/sum_squares.lean
+```
+
+Pi should then:
+
+1. identify the requested benchmark;
+2. copy it to `lean/Main.lean`;
+3. start an experiment with `experiment_start`;
+4. inspect the fixed theorem statement;
+5. modify only the proof in `Main.lean`;
+6. check each proof attempt with `lean_check`;
+7. iterate based on the actual Lean output;
+8. finish the experiment with `experiment_finish`.
+
+The original benchmark remains unchanged.
+
+The experiment therefore begins after the benchmark has been copied into the working file. This separates benchmark setup from the actual theorem-solving measurements.
+
+The workflow is:
+
+```text
+User
+ │
+ │ Solve benchmarks/level_2/sum_squares.lean
+ ▼
+Pi
+ │
+ ├── copy benchmark → lean/Main.lean
+ │
+ ├── experiment_start
+ │
+ ├── inspect theorem
+ │
+ ├── modify proof
+ │
+ ├── lean_check
+ │
+ ├── modify proof
+ │
+ ├── lean_check
+ │
+ └── experiment_finish
+```
+
+For a non-benchmark experiment, the human may instead provide a fixed theorem directly in `lean/Main.lean`. In that case, Pi can start the experiment on the existing working file.
+
+## 2. Fixed theorem statement
+
+The theorem statement is fixed throughout an experiment.
+
+The agent must **not**:
+
+* change the theorem name;
+* change the hypotheses;
+* change the conclusion;
+* add or remove assumptions;
+* weaken or strengthen the problem;
+* replace the theorem with an easier equivalent formulation.
+
+Only the proof may be modified in `lean/Main.lean`.
 
 For example:
 
@@ -470,65 +564,48 @@ example (a b c : ℝ) : a * b * c = b * (a * c) := by
   sorry
 ```
 
-The important part is the proposition:
+The agent may replace `sorry` with a proof, but must not modify:
 
 ```lean
 (a b c : ℝ) : a * b * c = b * (a * c)
 ```
 
-The agent is responsible for replacing:
-
-```lean
-by
-  sorry
-```
-
-with a valid proof.
-
-The agent must **not** change the theorem statement.
-
-Refer to the `lean/benchmarks` folder for example theorem statements sorted by solving complexity.
-* Level 0 — basic proofs
-* Level 1 — algebra / inequalities
-* Level 2 — induction / finite sums / parity
-* Level 3 — gcd / divisibility / primes
-* Level 4 — existence / infinity / pigeonhole
-
-You can copy one of these benchmark files into `Main.lean` before prompting Pi to solve it:
-
-```bash
-cd lean
-cp benchmarks/level_2/sum_squares.lean Main.lean
-```
-
----
-
-## 2. Start Pi from the repository root
+## 3. Start Pi from the repository root
 
 ```bash
 cd /path/to/lean_agent
 pi
 ```
 
-Select the desired model.
+Pi should be started from the repository root, not from `lean/`.
 
-The agent has access to the `lean_check` tool.
+The `lean_check` extension expects the Lean project at:
 
----
+```text
+<project-root>/lean/
+```
 
-## 3. Ask the agent to solve the theorem
+## 4. Ask the agent to solve the theorem
 
-A typical prompt is:
+For a benchmark:
+
+```text
+Solve benchmarks/level_2/sum_squares.lean
+```
+
+For an existing theorem in `Main.lean`:
 
 ```text
 Solve the theorem in lean/Main.lean.
 
 Use lean_check to verify every proof attempt.
+
 If Lean reports an error, inspect the error and iterate.
+
 Do not consider the theorem solved until Lean accepts the proof.
 ```
 
-The expected loop is:
+The expected proof loop is:
 
 ```text
 Read theorem
@@ -554,11 +631,98 @@ lean_check
 
 The agent can therefore make several unsuccessful attempts before reaching a proof accepted by Lean.
 
----
+## 5. Experiment logging
 
-## 4. Choosing the execution backend
+Each theorem-solving task is represented by an **experiment run**.
 
-`lean_check` extension currently supports two runners.
+A Pi session can contain multiple independent runs:
+
+```text
+Pi session
+├── Run 1 — sum_squares
+│   ├── check 1
+│   ├── check 2
+│   └── check 3 → success
+├── Run 2 — gcd_commutative
+│   ├── check 1
+│   └── check 2 → success
+└── Run 3 — ...
+```
+
+Raw experiment events are stored in:
+
+```text
+experiments/events.jsonl
+```
+
+The log contains three main event types:
+
+* `run_start`
+* `lean_check`
+* `run_finish`
+
+### Starting an experiment
+
+`experiment_start` creates a unique `run_id`.
+
+For a benchmark experiment, the benchmark is copied into `Main.lean` **before** `experiment_start`.
+
+The run records information such as:
+
+* theorem/benchmark file;
+* theorem name when available;
+* benchmark level when applicable;
+* selected execution runner;
+* experiment start time.
+
+Every subsequent `lean_check` belonging to the experiment uses the same `run_id`.
+
+### Checking a proof
+
+Each `lean_check` event records information such as:
+
+* runner;
+* execution status;
+* exit code;
+* execution duration;
+* Lean stdout/stderr;
+* experiment `run_id`.
+
+A typical experiment may therefore produce:
+
+```json
+{"event":"run_start","run_id":"...","theorem_file":"benchmarks/level_2/sum_squares.lean",...}
+{"event":"lean_check","run_id":"...","status":"error",...}
+{"event":"lean_check","run_id":"...","status":"error",...}
+{"event":"lean_check","run_id":"...","status":"success",...}
+{"event":"run_finish","run_id":"...","status":"success"}
+```
+
+### Finishing an experiment
+
+When the theorem is solved, call `experiment_finish` with:
+
+```text
+success
+```
+
+If the theorem cannot be completed:
+
+```text
+failure
+```
+
+If the experiment is intentionally stopped before completion:
+
+```text
+aborted
+```
+
+The raw event log is experimental data and should not be manually edited during an experiment.
+
+## 6. Choosing the execution backend
+
+`lean_check` currently supports two runners.
 
 ### Direct execution
 
@@ -605,11 +769,49 @@ memory:     1 GiB
 
 Only the current Lean source file is mounted into the image. The Lean/Mathlib environment remains immutable.
 
-The agent interface is the same regardless of the selected runner.
+The agent-facing interface is identical regardless of the selected runner.
 
----
+## 7. Inspecting experiment data
 
-## 5. Human verification
+The complete raw log can be inspected with:
+
+```bash
+cat experiments/events.jsonl
+```
+
+or:
+
+```bash
+jq . experiments/events.jsonl
+```
+
+To inspect only Lean checks:
+
+```bash
+jq 'select(.event == "lean_check")' experiments/events.jsonl
+```
+
+To inspect experiment boundaries:
+
+```bash
+jq 'select(.event == "run_start" or .event == "run_finish")' \
+  experiments/events.jsonl
+```
+
+The raw log contains measurements, not derived metrics.
+
+The initial baseline metrics to derive from it are:
+
+* success rate;
+* checks to success;
+* time to success;
+* number of Lean errors;
+* success rate by benchmark level;
+* direct versus Kern execution overhead.
+
+Derived metrics should be computed separately rather than written back into `events.jsonl`.
+
+## 8. Human verification
 
 A successful Lean check means:
 
@@ -631,7 +833,6 @@ A human reviewer should therefore check:
 * Has the problem accidentally been weakened?
 * Does the formalization contain an unintended loophole?
 * Does the proof establish the result that was actually intended?
-* Is the result mathematically meaningful?
 
 The project deliberately separates:
 
@@ -878,8 +1079,8 @@ Sophisticated agent mechanisms should only be introduced after simpler mechanism
 ✓ Reproducible Lean/Kern image
 ✓ Mutable Main.lean mounted into immutable image
 ✓ KernRunner
+✓ Experiment logging
 
-□ Experiment logging
 □ Baseline metrics
 □ Human verification workflow
 □ Local LLM

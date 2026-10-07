@@ -1,28 +1,45 @@
 import { appendFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 
-export type ExperimentEvent = {
-  event: "lean_check";
-  check_id: string;
-  timestamp: string;
+export type ExperimentEvent =
+  | {
+      event: "run_start";
+      run_id: string;
+      timestamp: string;
+      theorem_file: string;
+      theorem_name?: string;
+      benchmark_level?: number;
+      runner?: "direct" | "kern";
+    }
+  | {
+      event: "lean_check";
+      run_id: string | null;
+      check_id: string;
+      timestamp: string;
 
-  file: string;
-  runner: "direct" | "kern";
-  timeout_ms: number;
+      file: string;
+      runner: "direct" | "kern";
+      timeout_ms: number;
 
-  status:
-    | "success"
-    | "error"
-    | "timeout"
-    | "cancelled"
-    | "infrastructure_error";
+      status:
+        | "success"
+        | "error"
+        | "timeout"
+        | "cancelled"
+        | "infrastructure_error";
 
-  exit_code: number | null;
-  duration_ms: number;
+      exit_code: number | null;
+      duration_ms: number;
 
-  stdout?: string;
-  stderr?: string;
-};
+      stdout?: string;
+      stderr?: string;
+    }
+  | {
+      event: "run_finish";
+      run_id: string;
+      timestamp: string;
+      status: "success" | "failure" | "aborted";
+    };
 
 export async function logExperimentEvent(
   projectRoot: string,

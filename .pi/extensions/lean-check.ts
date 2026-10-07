@@ -7,6 +7,17 @@ import path from "node:path";
 import { logExperimentEvent } from "./lib/experiment-log.ts";
 
 
+type ExperimentRun = {
+  run_id: string;
+  theorem_file: string;
+  theorem_name?: string;
+  benchmark_level?: number;
+  runner?: "direct" | "kern";
+  started_at: string;
+};
+
+const activeRuns = new Map<string, ExperimentRun>();
+
 const LAKE_BIN = process.env.LEAN_LAKE_BIN ?? "lake";
 const KERN_BIN = process.env.KERN_BIN ?? "kern";
 
@@ -185,6 +196,189 @@ function runKern(
 
 export default function (pi: ExtensionAPI) {
   pi.registerTool({
+  name: "experiment_start",
+
+  label: "Start Experiment",
+
+  description:
+    "Start a new experiment run for solving a fixed Lean theorem. " +
+    "Use the returned run_id for all subsequent lean_check calls " +
+    "belonging to this theorem-solving task.",
+
+  parameters: Type.Object({
+    theorem_file: Type.String({
+      description:
+        "Path to the Lean file containing the fixed theorem statement.",
+    }),
+
+    theorem_name: Type.Optional(
+      Type.String({
+        description: "Name of the theorem being solved, if known.",
+      }),
+    ),
+
+    benchmark_level: Type.Optional(
+      Type.Number({
+        description:
+          "Benchmark difficulty level, if this theorem comes from the benchmark suite.",
+        minimum: 0,
+      }),
+    ),
+
+    runner: Type.Optional(
+      Type.Union([
+        Type.Literal("direct"),
+        Type.Literal("kern"),
+      ]),
+    ),
+  }),
+
+  async execute(_toolCallId, params, _signal, _onUpdate, _ctx) {
+    const projectRoot = process.cwd();
+
+    const runId = randomUUID();
+    const startedAt = new Date().toISOString();
+
+    const run: ExperimentRun = {
+      run_id: runId,
+      theorem_file: params.theorem_file,
+      theorem_name: params.theorem_name,
+      benchmark_level: params.benchmark_level,
+      runner: params.runner,
+      started_at: startedAt,
+    };
+
+    activeRuns.set(runId, run);
+
+    try {
+      await logExperimentEvent(projectRoot, {
+        event: "run_start",
+        run_id: runId,
+        timestamp: startedAt,
+        theorem_file: params.theorem_file,
+        theorem_name: params.theorem_name,
+        benchmark_level: params.benchmark_level,
+        runner: params.runner,
+      });
+    } catch (error) {
+      // Logging must never prevent the experiment from starting.
+      console.error("Failed to log experiment_start:", error);
+    }
+
+    return {
+      content: [
+        {
+          type: "text",
+          text: [
+            "Experiment started.",
+            `Run ID: ${runId}`,
+            `Theorem file: ${params.theorem_file}`,
+            params.theorem_name
+              ? `Theorem: ${params.theorem_name}`
+              : "",
+            params.benchmark_level !== undefined
+              ? `Benchmark level: ${params.benchmark_level}`
+              : "",
+            params.runner
+              ? `Runner: ${params.runner}`
+              : "",
+            "",
+            "Use this run_id for all lean_check calls belonging to this resolution task.",
+          ]
+            .filter(Boolean)
+            .join("\n"),
+        },
+      ],
+      details: {
+        run_id: runId,
+        theorem_file: params.theorem_file,
+        theorem_name: params.theorem_name,
+        benchmark_level: params.benchmark_level,
+        runner: params.runner,
+        started_at: startedAt,
+      },
+    };
+  },
+  });
+
+  pi.registerTool({
+  name: "experiment_finish",
+
+  label: "Finish Experiment",
+
+  description:
+    "Finish an experiment run after the theorem has been proved, " +
+    "the task has been abandoned, or the user asks to stop.",
+
+  parameters: Type.Object({
+    run_id: Type.String({
+      description: "The run_id returned by experiment_start.",
+    }),
+
+    status: Type.Union([
+      Type.Literal("success"),
+      Type.Literal("failure"),
+      Type.Literal("aborted"),
+    ]),
+  }),
+
+  async execute(_toolCallId, params, _signal, _onUpdate, _ctx) {
+    const projectRoot = process.cwd();
+
+    const run = activeRuns.get(params.run_id);
+
+    if (!run) {
+      return {
+        content: [
+          {
+            type: "text",
+            text:
+              `Unknown or inactive experiment run: ${params.run_id}`,
+          },
+        ],
+        details: {
+          status: "error",
+          run_id: params.run_id,
+        },
+      };
+    }
+
+    const timestamp = new Date().toISOString();
+
+    try {
+      await logExperimentEvent(projectRoot, {
+        event: "run_finish",
+        run_id: params.run_id,
+        timestamp,
+        status: params.status,
+      });
+    } catch (error) {
+      console.error("Failed to log experiment_finish:", error);
+    }
+
+    activeRuns.delete(params.run_id);
+
+    return {
+      content: [
+        {
+          type: "text",
+          text: [
+            "Experiment finished.",
+            `Run ID: ${params.run_id}`,
+            `Status: ${params.status}`,
+          ].join("\n"),
+        },
+      ],
+      details: {
+        run_id: params.run_id,
+        status: params.status,
+        finished_at: timestamp,
+      },
+    };
+  },
+  });
+
+  pi.registerTool({
     name: "lean_check",
 
     label: "Lean Check",
@@ -212,6 +406,15 @@ export default function (pi: ExtensionAPI) {
           maximum: 120000,
         }),
       ),
+
+      run_id: Type.Optional(
+        Type.String({
+          description:
+            "Experiment run ID returned by experiment_start. " +
+            "Use the same run_id for all checks belonging to the same theorem-solving task.",
+        }),
+      ),
+
     }),
 
     async execute(_toolCallId, params, _signal, _onUpdate, _ctx) {
@@ -235,19 +438,24 @@ export default function (pi: ExtensionAPI) {
       ) {
 
         const durationMs = Date.now() - started;
-
-        await logExperimentEvent(projectRoot, {
-          event: "lean_check",
-          check_id: checkId,
-          timestamp: new Date().toISOString(),
-          file: params.file,
-          runner,
-          timeout_ms: timeoutMs,
-          status: "error",
-          exit_code: -1,
-          duration_ms: durationMs,
-          stderr: "File must be a .lean file inside the project's lean/ directory.",
-        });
+        
+        try{
+          await logExperimentEvent(projectRoot, {
+            event: "lean_check",
+            run_id: params.run_id ?? null,
+            check_id: checkId,
+            timestamp: new Date().toISOString(),
+            file: params.file,
+            runner,
+            timeout_ms: timeoutMs,
+            status: "error",
+            exit_code: -1,
+            duration_ms: durationMs,
+            stderr: "File must be a .lean file inside the project's lean/ directory.",
+          });
+        } catch (error) {
+          console.error("Failed to log lean_check event:", error);
+        }
 
         return {
           content: [
@@ -285,20 +493,25 @@ export default function (pi: ExtensionAPI) {
               );
 
         const durationMs = Date.now() - started;
-
-        await logExperimentEvent(projectRoot, {
-          event: "lean_check",
-          check_id: checkId,
-          timestamp: new Date().toISOString(),
-          file: params.file,
-          runner,
-          timeout_ms: timeoutMs,
-          status: result.status,
-          exit_code: result.exit_code,
-          duration_ms: durationMs,
-          stdout: result.stdout || undefined,
-          stderr: result.stderr || undefined,
-        });
+        
+        try{
+          await logExperimentEvent(projectRoot, {
+            event: "lean_check",
+            run_id: params.run_id ?? null,
+            check_id: checkId,
+            timestamp: new Date().toISOString(),
+            file: params.file,
+            runner,
+            timeout_ms: timeoutMs,
+            status: result.status,
+            exit_code: result.exit_code,
+            duration_ms: durationMs,
+            stdout: result.stdout || undefined,
+            stderr: result.stderr || undefined,
+          });
+        } catch (error){
+          console.error("Failed to log lean_check event:", error);
+        }
 
         return {
           content: [
@@ -325,20 +538,25 @@ export default function (pi: ExtensionAPI) {
         };
       } catch (error: any) {
         const durationMs = Date.now() - started;
-
-        await logExperimentEvent(projectRoot, {
-          event: "lean_check",
-          check_id: checkId,
-          timestamp: new Date().toISOString(),
-          file: params.file,
-          runner,
-          timeout_ms: timeoutMs,
-          status: "infrastructure_error",
-          exit_code: null,
-          duration_ms: durationMs,
-          stdout: error.stdout ?? undefined,
-          stderr: error.stderr ?? error.message ?? undefined,
-        });
+        
+        try{
+          await logExperimentEvent(projectRoot, {
+            event: "lean_check",
+            run_id: params.run_id ?? null,
+            check_id: checkId,
+            timestamp: new Date().toISOString(),
+            file: params.file,
+            runner,
+            timeout_ms: timeoutMs,
+            status: "infrastructure_error",
+            exit_code: null,
+            duration_ms: durationMs,
+            stdout: error.stdout ?? undefined,
+            stderr: error.stderr ?? error.message ?? undefined,
+          });
+        } catch (error){
+          console.error("Failed to log lean_check event:", error);
+        }
 
         return {
           content: [

@@ -63,6 +63,9 @@ A Lean-accepted proof is still only a **candidate result**: human verification i
 │           └── experiment-log.ts
 ├── AGENTS.md
 ├── README.md
+├── scripts/
+│   ├── compute_metrics.py
+│   └── inspect_events.py
 ├── lean/
 │   ├── benchmarks/
 │   │   ├── level_0/
@@ -771,7 +774,7 @@ Only the current Lean source file is mounted into the image. The Lean/Mathlib en
 
 The agent-facing interface is identical regardless of the selected runner.
 
-## 7. Inspecting experiment data
+## 7. Inspecting and computing experiment data
 
 The complete raw log can be inspected with:
 
@@ -798,18 +801,49 @@ jq 'select(.event == "run_start" or .event == "run_finish")' \
   experiments/events.jsonl
 ```
 
-The raw log contains measurements, not derived metrics.
+The raw log is the source of truth. Derived metrics are computed separately
+rather than written back into events.jsonl.
 
-The initial baseline metrics to derive from it are:
+Before computing metrics, validate the event log:
+```bash
+python3 scripts/inspect_events.py
+```
 
-* success rate;
-* checks to success;
-* time to success;
+The validator detects malformed events, inconsistent run identifiers,
+missing experiment boundaries, and runs declared successful without a
+successful Lean check.
+
+Metrics can then be computed with:
+```bash
+python3 scripts/compute_metrics.py
+```
+
+This produces:
+```text
+experiments/
+├── events.jsonl
+└── metrics/
+    ├── runs.csv
+    └── summary.json
+```
+
+`runs.csv` contains one row per experiment run, including:
+* theorem and benchmark information;
+* execution runner (direct or kern);
+* number of Lean checks;
+* checks until first successful check;
+* time until first successful check;
+* total Lean checking time;
 * number of Lean errors;
-* success rate by benchmark level;
-* direct versus Kern execution overhead.
+* timeouts, cancellations, and infrastructure errors;
+* whether Lean actually accepted the proof.
 
-Derived metrics should be computed separately rather than written back into `events.jsonl`.
+`summary.json` contains aggregate metrics, including results grouped by
+benchmark level and execution backend.
+
+For evaluation, **formal success is determined from the observed Lean checks**:
+a run is considered successfully solved when at least one `lean_check` event
+has `status = "success"`.
 
 ## 8. Human verification
 
@@ -938,22 +972,30 @@ A human reviewer considers the formalization and proof acceptable.
 
 ## 4. Research usefulness
 
-For open problems, a result may be partial or conditional and still constitute useful progress.
+For open problems, a result may be partial or conditional and still
+constitute useful progress.
 
-Potential metrics include:
+### Current baseline metrics
 
-* proof success rate;
-* number of proof attempts;
-* number of Lean checks;
-* number and type of Lean errors;
-* iterations to success;
-* wall-clock time;
-* Lean execution time;
-* token usage;
-* timeout rate;
-* sandbox startup overhead;
-* memory consumption;
-* human acceptance rate.
+The initial evaluation focuses on measurements already captured by the
+experiment log:
+
+- proof success rate;
+- checks to success;
+- time to success;
+- total Lean checking time;
+- number of Lean errors;
+- timeout and infrastructure-error rates;
+- success rate by benchmark level;
+- direct versus Kern execution overhead.
+
+Additional metrics can be introduced later, including:
+
+- token usage;
+- memory consumption;
+- sandbox startup overhead;
+- human acceptance rate;
+- partial or conditional progress on open problems.
 
 ---
 
@@ -996,7 +1038,8 @@ Lean + Mathlib
 
 ### Stage 4 — Instrumentation
 
-Measure proof attempts, Lean checks, errors, timing, tokens, and sandbox overhead.
+Measure proof attempts, Lean checks, errors, timing, execution backend,
+and other metrics available from the experiment log.
 
 ### Stage 5 — Human verification
 
@@ -1019,7 +1062,6 @@ Only after the minimal system has been measured, consider:
 * proof-state extraction;
 * proof planning;
 * recursive decomposition;
-* persistent experiment logs;
 * parallel proof search;
 * critic/reviewer agents;
 * local open-weight LLMs;
@@ -1080,11 +1122,12 @@ Sophisticated agent mechanisms should only be introduced after simpler mechanism
 ✓ Mutable Main.lean mounted into immutable image
 ✓ KernRunner
 ✓ Experiment logging
+✓ Event-log validation
+✓ Metric computation
 
-□ Baseline metrics
+□ Baseline benchmark results
 □ Human verification workflow
 □ Local LLM
-□ Benchmark evaluation
 □ Open-problem experiments
 ```
 

@@ -1081,9 +1081,20 @@ The agent must not silently modify, weaken, strengthen, or replace the problem.
 
 A candidate proof is successful only when Lean accepts it.
 
-### 3. Human semantic verification
+Lean acceptance establishes that the proof is valid relative to the formal statement that was written. It does not establish that the statement faithfully captures the intended mathematics.
 
-Lean acceptance does not replace human judgment about the mathematical statement or its meaning.
+### 3. Trust and human semantic verification
+
+A formally accepted proof is not automatically a trustworthy mathematical artifact.
+
+Trust requires that the development:
+
+* compiles successfully;
+* contains no `sorry` or equivalent unverified placeholders;
+* uses only the intended foundational axioms and explicitly documented assumptions;
+* is reproducible in the recorded environment.
+
+Human judgment remains necessary to verify that the formal statement corresponds to the intended mathematical claim.
 
 ### 4. Local-first execution
 
@@ -1105,7 +1116,19 @@ The immutable image contains Lean and Mathlib; the current theorem and proof rem
 
 Sophisticated agent mechanisms should only be introduced after simpler mechanisms have been measured.
 
----
+### 9. Reusable formal mathematics
+
+The project should distinguish disposable proof artifacts from reusable mathematical content.
+
+When a development contains general mathematics that could be useful beyond the original problem, it should ideally be isolated into a self-contained layer:
+
+* dependencies are isolated from application-specific code;
+* the layer exposes a small, well-defined interface;
+* it builds against the ambient library alone;
+* it can be reused independently of the original application.
+
+The long-term objective is therefore not only to produce proofs that Lean accepts, but to produce **trustworthy and reusable formal mathematics**.
+
 
 # Status
 

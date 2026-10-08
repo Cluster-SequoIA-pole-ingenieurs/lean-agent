@@ -1,4 +1,4 @@
 import Mathlib
 
-example (a b : ℝ) : a + b = b + a := by
+theorem commutativity (a b : ℝ) : a + b = b + a := by
   sorry

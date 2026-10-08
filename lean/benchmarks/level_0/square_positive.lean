@@ -1,4 +1,4 @@
 import Mathlib
 
-example (x : ℝ) : 0 ≤ x^2 := by
+theorem square_positive (x : ℝ) : 0 ≤ x^2 := by
   sorry

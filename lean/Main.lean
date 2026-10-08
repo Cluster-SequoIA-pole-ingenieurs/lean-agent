@@ -1,4 +1,6 @@
 import Mathlib
 
-example (a b c : ℝ) : a * b * c = b * (a * c) := by
+theorem transitivity {a b c : ℝ} (h₁ : a ≤ b) (h₂ : b ≤ c) : a ≤ c := by
   sorry
+
+#print axioms transitivity

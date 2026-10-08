@@ -1091,7 +1091,7 @@ Trust requires that the development:
 
 * compiles successfully;
 * contains no `sorry` or equivalent unverified placeholders;
-* uses only the intended foundational axioms and explicitly documented assumptions;
+* uses only the intended foundational axioms ([propext, Classical.choice, Quot.sound] in Lean) and explicitly documented assumptions;
 * is reproducible in the recorded environment.
 
 Human judgment remains necessary to verify that the formal statement corresponds to the intended mathematical claim.

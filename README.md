@@ -530,23 +530,7 @@ ollama --version
 
 The Conda package is available from [conda-forge](https://anaconda.org/conda-forge/ollama).
 
-#### Step 2: Download the model and test it
-
-With the environment activated, run:
-
-```bash
-ollama run hf.co/Qwen/Qwen3-8B-GGUF:Q5_K_M
-```
-
-On the first run, Ollama downloads the model if it is not already available. Once the model is loaded, test a few prompts to ensure inference works on Acacia.
-
-List the locally available models with:
-
-```bash
-ollama list
-```
-
-#### Step 3: Start Ollama on a dedicated local port
+#### Step 2: Start Ollama on a dedicated local port
 
 Start the Ollama server on Acacia using a non-default port:
 
@@ -559,6 +543,23 @@ Keep this process running in a dedicated terminal or in an approved persistent s
 By default, Ollama uses port `11434`. Here we use `11421` to avoid accidentally connecting to the default Ollama endpoint and to make this project's configuration explicit.
 
 If another Ollama server is already running, make sure the CLI commands and API requests target the intended instance and port.
+
+#### Step 3: Download the model and test it
+
+On a new terminal, with the environment activated, run:
+
+```bash
+export OLLAMA_HOST=127.0.0.1:11421
+ollama run hf.co/Qwen/Qwen3-8B-GGUF:Q5_K_M
+```
+
+On the first run, Ollama downloads the model if it is not already available. Once the model is loaded, test a few prompts to ensure inference works on Acacia.
+
+List the locally available models with:
+
+```bash
+ollama list
+```
 
 #### Step 4: Create an SSH tunnel from the development machine
 

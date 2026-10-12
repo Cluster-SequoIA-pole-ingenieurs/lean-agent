@@ -353,9 +353,9 @@ kern box lean-test \
 
 A successful execution should exit with code `0`.
 
-## 7. Configure a custom LLM provider
+## 7. Configure an LLM provider
 
-Pi supports custom endpoints through:
+Pi supports custom LLM endpoints through:
 
 ```text
 ~/.pi/agent/models.json
@@ -367,22 +367,24 @@ Credentials can be stored in:
 ~/.pi/agent/auth.json
 ```
 
-Do **not** commit `auth.json` or API keys to the repository.
+**Do not commit `auth.json` or API keys to the repository.**
 
-### Example: RAGaRenn
+This project supports two LLM configurations:
 
-RAGaRenn provides an OpenAI-compatible endpoint. For this project we configured it using the OpenAI Chat Completions protocol.
+- **RAGaRenn**: a remote OpenAI-compatible endpoint.
+- **Ollama on UBS cluster**: a local LLM served on the cluster and accessed from the development machine through an SSH tunnel.
 
+### 7.1. Remote LLM: RAGaRenn
 
-### `~/.pi/agent/auth.json`
+RAGaRenn provides an OpenAI-compatible endpoint. For this project, it is configured using the OpenAI Chat Completions protocol.
 
-If not already done, create you API key by navigating to [the Ragarenn web interface](https://ragarenn.eskemm-numerique.fr/sso/ch@t/app) and selecting the the `Account` tab within the settings. 
-The key must start with:
-```text
-sk-
-```
+#### `~/.pi/agent/auth.json`
 
-Store the API key under the provider name:
+Create an API key through the [RAGaRenn web interface](https://ragarenn.eskemm-numerique.fr/sso/ch@t/app), under the **Account** tab in the settings.
+
+The key must start with `sk-`.
+
+Store it under the provider name:
 
 ```json
 {
@@ -393,9 +395,9 @@ Store the API key under the provider name:
 }
 ```
 
-The file should remain private.
+Keep this file private.
 
-### `~/.pi/agent/models.json`
+#### `~/.pi/agent/models.json`
 
 Configure the provider and model:
 
@@ -421,41 +423,198 @@ Configure the provider and model:
 }
 ```
 
-Additional models available through RAGaRenn can be configured using the model information provided by the RAGaRenn interface.
+Additional models available through RAGaRenn can be configured using the model information provided by its interface.
 
-After starting Pi, the model can be selected with:
-
-```text
-/model
-```
-
->**Warning**: the RAGaRenn service may occasionally be unavailable and return HTTP 503 errors. This is an external service issue rather than a problem with the Lean/Kern setup.
-
-### Alternative: environment variable
-
-Credentials can also be supplied through an environment variable instead of storing them in `auth.json`. For example:
+Alternatively, supply the API key through an environment variable:
 
 ```bash
 export RENNES_API_KEY="YOUR_RENNES_API_KEY"
 ```
 
-and reference the variable from the model configuration:
+Then reference it in `models.json`:
+
+```json
+"apiKey": "$RENNES_API_KEY"
+```
+
+This is convenient when credentials should not be persisted in Pi's configuration.
+
+> **Warning:** RAGaRenn may occasionally be unavailable and return HTTP 503 errors. This is an external service issue rather than a problem with the Lean/Kern setup.
+
+### 7.2. Local LLM: Ollama on UBS cluster
+
+Ollama can serve an LLM on the UBS cluster while Pi runs on the development machine where the Lean/Kern project is configured. Acacia is used in the example below, but another suitable cluster node can be used if Acacia is unavailable.
+
+The connection uses an SSH tunnel:
+
+```text
+Development machine                         Acacia
++---------------------------+               +---------------------------+
+| Pi                        |               | Ollama                    |
+|                           |               | Qwen3 8B GGUF              |
+| localhost:11421           | <--- SSH ---> | localhost:11421            |
+|                           |               |                           |
+| Lean / Kern tools         |               | GPU inference              |
++---------------------------+               +---------------------------+
+```
+
+The Ollama server listens on Acacia's loopback interface, on a non-default port. The SSH tunnel forwards a local port on the development machine to that endpoint.
+
+#### Step 0: Set up SSH for UBS cluster access
+If not already done, refer to [this Wiki](https://cluster-irisa.univ-ubs.fr/wiki/acces-ssh/) to configure SSH for accessing the UBS cluster.
+
+#### Step 1: Install Ollama in a Conda environment on Acacia
+
+Connect to Acacia:
+
+```bash
+ssh acacia
+```
+
+Check the GPU drivers installed on Acacia with:
+ ```bash
+nvidia-smi
+```
+
+This should output a table similar to:
+
+```text
+sage@acacia:~$ nvidia-smi
+Mon Oct 12 16:40:01 2026       
++-----------------------------------------------------------------------------------------+
+| NVIDIA-SMI 615.71.09              KMD Version: 615.71.09     CUDA UMD Version: 13.4     |
++-----------------------------------------+------------------------+----------------------+
+| GPU  Name                 Persistence-M | Bus-Id          Disp.A | Volatile Uncorr. ECC |
+| Fan  Temp   Perf          Pwr:Usage/Cap |           Memory-Usage | GPU-Util  Compute M. |
+|                                         |                        |               MIG M. |
+|=========================================+========================+======================|
+|   0  NVIDIA RTX 5000 Ada Gene...    On  |   00000000:0A:00.0 Off |                  Off |
+| 30%   31C    P0             31W /  250W |       2MiB /  32760MiB |      0%      Default |
+|                                         |                        |                  N/A |
++-----------------------------------------+------------------------+----------------------+
+
++-----------------------------------------------------------------------------------------+
+| Processes:                                                                              |
+|  GPU   GI   CI              PID   Type   Process name                        GPU Memory |
+|        ID   ID                                                               Usage      |
+|=========================================================================================|
+|  No running processes found                                                             |
++-----------------------------------------------------------------------------------------+
+```
+
+Check the header for the driver versions (`KMD Version`) and for the maximum CUDA version that it allows to run (`CUDA UMD Version`).
+
+Search for Ollama GPU versions that are compatible with the above GPU drivers and CUDA versions:
+ ```bash
+conda search -c conda-forge "ollama" --info
+```
+
+Select an appropriate Ollama version (for example, `0.32.15` and build `cuda_130h0c8c962_0`) and install it within a fresh Conda environment:
+
+```bash
+conda create -n ollama-gpu -c conda-forge "ollama=0.32.15=cuda_130h0c8c962_0" -y
+```
+
+If you already have a suitable Conda environment, you can install Ollama into it instead:
+
+```bash
+conda install -c conda-forge ollama
+```
+
+
+Check the installation:
+
+```bash
+ollama --version
+```
+
+The Conda package is available from [conda-forge](https://anaconda.org/conda-forge/ollama).
+
+#### Step 2: Download the model and test it
+
+With the environment activated, run:
+
+```bash
+ollama run hf.co/Qwen/Qwen3-8B-GGUF:Q5_K_M
+```
+
+On the first run, Ollama downloads the model if it is not already available. Once the model is loaded, test a few prompts to ensure inference works on Acacia.
+
+List the locally available models with:
+
+```bash
+ollama list
+```
+
+#### Step 3: Start Ollama on a dedicated local port
+
+Start the Ollama server on Acacia using a non-default port:
+
+```bash
+OLLAMA_HOST=127.0.0.1:11421 ollama serve
+```
+
+Keep this process running in a dedicated terminal or in an approved persistent session.
+
+By default, Ollama uses port `11434`. Here we use `11421` to avoid accidentally connecting to the default Ollama endpoint and to make this project's configuration explicit.
+
+If another Ollama server is already running, make sure the CLI commands and API requests target the intended instance and port.
+
+#### Step 4: Create an SSH tunnel from the development machine
+
+On the machine where Pi and the Lean/Kern project run, open a terminal and execute:
+
+```bash
+ssh -L 11421:localhost:11421 acacia
+```
+
+Keep this SSH session open while using Pi.
+
+The forwarding maps:
+
+- Local port `11421` on the development machine
+- To port `11421` on Acacia's loopback interface
+
+Pi can now reach Acacia's Ollama API through:
+
+```text
+http://localhost:11421
+```
+
+If local port `11421` is already in use, choose another local port and update the Pi configuration accordingly. The remote port can remain `11421`.
+
+#### Step 5: Configure the Ollama provider in Pi
+
+On the development machine, edit:
+
+```text
+~/.pi/agent/models.json
+```
+
+Add the following provider to the existing `providers` object. Do not remove the RAGaRenn configuration if you want to keep both providers available.
 
 ```json
 {
   "providers": {
-    "rennes": {
-      "baseUrl": "YOUR_RAGARENN_BASE_URL",
+    "ollama-acacia": {
+      "baseUrl": "http://localhost:11421/v1",
       "api": "openai-completions",
-      "apiKey": "$RENNES_API_KEY",
+      "apiKey": "ollama",
       "models": [
         {
-          "id": "mistral-small-4-119b-reasoning",
-          "name": "Mistral Small Reasoning (Rennes)",
+          "id": "hf.co/Qwen/Qwen3-8B-GGUF:Q5_K_M",
+          "name": "Qwen3 8B Q5_K_M (Acacia local)",
           "api": "openai-completions",
-          "reasoning": true,
-          "contextWindow": 128000,
-          "type": "chat"
+          "reasoning": false,
+          "contextWindow": 32768,
+          "maxTokens": 8192,
+          "type": "chat",
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
         }
       ]
     }
@@ -463,9 +622,36 @@ and reference the variable from the model configuration:
 }
 ```
 
-This is particularly convenient for machines where credentials should not be persisted by Pi.
+The `apiKey` value is a placeholder required by some OpenAI-compatible clients; it is not an Ollama account credential.
 
----
+The context and output limits above are initial configuration values. Adjust them if necessary after checking the context capacity supported by the running model and the available GPU memory.
+
+If your `models.json` already contains other providers, merge the `ollama-acacia` entry into the existing JSON rather than replacing the whole file.
+
+#### Step 6: Verify the connection
+
+With the Ollama server running on Acacia and the SSH tunnel open, test the local endpoint from the development machine:
+
+```bash
+curl http://localhost:11421/api/tags
+```
+
+The response should list the models available to the Ollama instance.
+
+Then start Pi and select the local model:
+
+```text
+/model
+```
+
+Choose:
+
+```text
+Qwen3 8B Q5_K_M (Acacia local)
+```
+
+Send a simple prompt to verify that inference works before testing the Lean tools.
+
 
 # Using the agent
 

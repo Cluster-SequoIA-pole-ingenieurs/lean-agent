@@ -1368,9 +1368,7 @@ beyond obtaining a formally correct result.
 
 - **Miller (2026).** *Mathematicians in the Age of AI.*
   [arXiv:2607.08986](https://arxiv.org/abs/2607.08986)
-  — A first-hand account of mathematicians working with AI agents, emphasizing
-  human direction of research questions and proof decomposition alongside
-  machine-executed proof construction.
+  — A first-hand account of mathematicians working with AI agents, emphasizing human direction of research questions and proof decomposition alongside machine-executed proof construction.
 
 ### 2. Human–AI collaboration and research-level formalization
 
@@ -1382,13 +1380,6 @@ mathematical direction and the intended result.
   [arXiv:2603.15929](https://arxiv.org/abs/2603.15929)
   — A case study in semi-autonomous formalization, illustrating the roles of
   human supervision, theorem design, and AI-assisted proof construction.
-
-- **Zhang, Y. et al. (2026).** *LeanMarathon: Toward Reliable AI Co-Mathematicians
-  through Long-Horizon Lean Autoformalization.*
-  [arXiv:2606.05400](https://arxiv.org/abs/2606.05400)
-  — A multi-agent framework for research-level formalization using a shared
-  proof blueprint, explicit agent responsibilities, auditing, repair, and
-  incremental proof verification.
 
 - **Clawristotle.** *Technical report and implementation.*
   [GitHub repository](https://github.com/Vilin97/Clawristotle)
@@ -1421,9 +1412,12 @@ search with feedback from Lean.
 
 ### 4. Formal verification, autoformalization, and their limitations
 
-These works address the relationship between informal mathematical arguments
-and their formal counterparts, and explain why checking a formal proof is not
-the same as validating the original mathematical argument or its intended meaning.
+These works address the relationship between informal mathematical arguments and their formal counterparts, and explain why checking a formal proof is not the same as validating the original mathematical argument or its intended meaning.
+
+- **Zhang, Y. et al. (2026).** *LeanMarathon: Toward Reliable AI Co-Mathematicians
+  through Long-Horizon Lean Autoformalization.*
+  [arXiv:2606.05400](https://arxiv.org/abs/2606.05400)
+  — A multi-agent framework for research-level formalization using a shared proof blueprint, explicit agent responsibilities, auditing, repair, and incremental proof verification.
 
 - **Bastounis, A., Circelli, F., & Hansen, A. C. (2026).**
   *Navier-Stokes Lost in Translation: Why Lean Verification of AI

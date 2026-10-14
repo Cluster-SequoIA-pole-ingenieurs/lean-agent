@@ -1334,10 +1334,10 @@ The long-term objective is therefore not only to produce proofs that Lean accept
 ✓ Experiment logging
 ✓ Event-log validation
 ✓ Metric computation
+✓ Local LLM (UBS cluster)
 
 □ Baseline benchmark results
 □ Human verification workflow
-□ Local LLM
 □ Open-problem experiments
 ```
 

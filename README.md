@@ -1344,3 +1344,114 @@ The long-term objective is therefore not only to produce proofs that Lean accept
 The current prototype demonstrates the infrastructure and feedback loop.
 
 It does **not yet demonstrate strong performance on difficult mathematics**. The next objective is to measure the minimal system before adding additional agent complexity.
+
+## References
+
+Selected scientific papers and essays motivating this project and the accompanying
+presentation. They are grouped by topic rather than by publication date.
+
+### 1. AI and the practice of mathematical research
+
+These works discuss how AI may change mathematical research, including the role
+of human mathematicians, the value of proofs, and the importance of understanding
+beyond obtaining a formally correct result.
+
+- **Tao, T. (2026).** *Mathematics in the Age of AI.*
+  [arXiv:2608.16753](https://arxiv.org/abs/2608.16753)
+  — On the goals and values of mathematical research as AI systems become capable
+  of research-level tasks.
+
+- **Thurston, W. P. (1994).** *On Proof and Progress in Mathematics.*
+  [Bulletin of the American Mathematical Society, 30(2), 161–177](https://doi.org/10.1090/S0273-0979-1994-00502-6)
+  — A foundational perspective on mathematical understanding, communication,
+  and progress beyond the production of theorems and proofs.
+
+- **Miller (2026).** *Mathematicians in the Age of AI.*
+  [arXiv:2607.08986](https://arxiv.org/abs/2607.08986)
+  — A first-hand account of mathematicians working with AI agents, emphasizing
+  human direction of research questions and proof decomposition alongside
+  machine-executed proof construction.
+
+### 2. Human–AI collaboration and research-level formalization
+
+These works explore agent-based workflows in which mathematicians delegate
+parts of the formalization or proof search while retaining responsibility for
+mathematical direction and the intended result.
+
+- **Ilin (2026).** *Semi-Autonomous Formalization of the Vlasov-Maxwell-Landau Equilibrium.*
+  [arXiv:2603.15929](https://arxiv.org/abs/2603.15929)
+  — A case study in semi-autonomous formalization, illustrating the roles of
+  human supervision, theorem design, and AI-assisted proof construction.
+
+- **Zhang, Y. et al. (2026).** *LeanMarathon: Toward Reliable AI Co-Mathematicians
+  through Long-Horizon Lean Autoformalization.*
+  [arXiv:2606.05400](https://arxiv.org/abs/2606.05400)
+  — A multi-agent framework for research-level formalization using a shared
+  proof blueprint, explicit agent responsibilities, auditing, repair, and
+  incremental proof verification.
+
+- **Clawristotle.** *Technical report and implementation.*
+  [GitHub repository](https://github.com/Vilin97/Clawristotle)
+  — A practical example of a human-directed workflow combining coding agents,
+  formal proof search, and Lean verification.
+
+### 3. Automated theorem proving and formal proof search
+
+These systems illustrate different approaches to automated proof construction,
+from reinforcement-learning-based theorem proving to LLM-driven, multi-agent
+search with feedback from Lean.
+
+- **Hubert, T. et al. (2025/2026).** *Olympiad-level formal mathematical
+  reasoning with reinforcement learning.*
+  [Nature](https://doi.org/10.1038/s41586-025-09833-y)
+  — Introduces AlphaProof, which combines reinforcement learning and search
+  in a formal Lean environment.
+
+- **Achim, T. et al. (2025).** *Aristotle: IMO-level Automated Theorem Proving.*
+  [arXiv:2510.01346](https://arxiv.org/abs/2510.01346)
+  — Combines Lean proof search, informal mathematical reasoning, lemma
+  generation, and a specialized geometry solver.
+
+- **Tsoukalas, G. et al. (2026).** *Advancing Mathematics Research with
+  AI-Driven Formal Proof Search.*
+  [Science](https://doi.org/10.1126/science.aej2213)
+  · [arXiv:2605.22763](https://arxiv.org/abs/2605.22763)
+  — Presents AlphaProof Nexus, an agent framework using Lean feedback for
+  large-scale proof search on open mathematical problems.
+
+### 4. Formal verification, autoformalization, and their limitations
+
+These works address the relationship between informal mathematical arguments
+and their formal counterparts, and explain why checking a formal proof is not
+the same as validating the original mathematical argument or its intended meaning.
+
+- **Bastounis, A., Circelli, F., & Hansen, A. C. (2026).**
+  *Navier-Stokes Lost in Translation: Why Lean Verification of AI
+  Autoformalisation Does Not Guarantee Correct Natural Language Proofs.*
+  [arXiv:2610.08144](https://arxiv.org/abs/2610.08144)
+  — Examines semantic mismatches between natural-language arguments and
+  their AI-generated Lean formalizations.
+
+### 5. Mathematical research case studies
+
+These papers provide examples of the kinds of mathematical tasks and formalization
+challenges that motivate research-oriented proof agents.
+
+- **Ilin (2026).** *Semi-Autonomous Formalization of the Vlasov-Maxwell-Landau
+  Equilibrium.*
+  [arXiv:2603.15929](https://arxiv.org/abs/2603.15929)
+  — A case study involving the formalization of a substantial mathematical
+  result in kinetic theory.
+
+- **Tsoukalas, G. et al. (2026).** *Advancing Mathematics Research with
+  AI-Driven Formal Proof Search.*
+  [arXiv:2605.22763](https://arxiv.org/abs/2605.22763)
+  — Evaluates formal proof search on open Erdős problems and OEIS conjectures,
+  with applications across several areas of mathematics.
+
+---
+
+**Connection to this project:** These references motivate a lightweight,
+research-oriented workflow in which an AI agent explores proof attempts,
+Lean checks formal correctness, and the researcher retains control over the
+mathematical problem and the scientific direction.

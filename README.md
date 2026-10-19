@@ -1337,6 +1337,7 @@ The long-term objective is therefore not only to produce proofs that Lean accept
 ✓ Local LLM (UBS cluster)
 
 □ Baseline benchmark results
+□ Validator to ensure the problem statement was not changed
 □ Human verification workflow
 □ Open-problem experiments
 ```

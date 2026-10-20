@@ -138,9 +138,10 @@ Git and curl are normally available on macOS. If needed, they can also be instal
 ## 2. Install Lean
 Lean is installed through **elan**, the Lean version manager.
 
-This is preferable to installing a fixed Lean version system-wide because elan automatically selects the toolchain required by each Lean project.
+Elan automatically selects the toolchain required by each Lean project, so you do not need to install a fixed Lean version system-wide.
 
 ### Linux and macOS
+
 Install elan:
 ```bash
 curl https://elan.lean-lang.org/elan-init.sh -sSf | sh
@@ -155,32 +156,36 @@ source "$HOME/.elan/env"
 Verify the installation:
 ```bash
 elan --version
+```
+
+### Install the project's toolchain and dependencies
+From the repository root, run:
+```bash
+cd lean
+lake exe cache get
+```
+
+On the first run, elan automatically downloads and installs the Lean toolchain specified in the project's `lean-toolchain` file. The command then downloads precompiled artifacts for dependencies when available, reducing compilation time.
+
+The current project toolchain is:
+```bash
+leanprover/lean4:v4.35.0-rc3
+```
+
+### Verify the installation
+Check the installed Lean and Lake versions:
+
+```bash
 lean --version
 lake --version
 ```
 
-The project specifies its exact Lean toolchain in:
-```bash
-lean/lean-toolchain
-```
+Both commands now use the project's configured toolchain.
 
-Currently:
+Finally, check the main Lean file:
 ```bash
-leanprover/lean4:v4.35.0-rc3
-```
-When working inside the project, elan automatically selects this toolchain.
-
-### Verify the project
-From the repository root:
-```bash
-cd lean
-lake exe cache get
 lake env lean Main.lean
 ```
-
-`lake exe cache get` downloads precompiled Mathlib artifacts when available, avoiding a full local rebuild of Mathlib.
-
-`lake env lean Main.lean` then checks the theorem using the project's configured Lean toolchain and dependencies.
 
 A successful check exits with code `0`.
 

@@ -376,7 +376,7 @@ Credentials can be stored in:
 
 This project supports two LLM configurations:
 
-- **RAGaRenn**: a remote OpenAI-compatible endpoint.
+- **RAGaRenn**: a remote endpoint provided by Université de Rennes.
 - **Ollama on UBS cluster**: a local LLM served on the cluster and accessed from the development machine through an SSH tunnel.
 
 ### 7.1. Remote LLM: RAGaRenn
@@ -448,7 +448,22 @@ This is convenient when credentials should not be persisted in Pi's configuratio
 
 ### 7.2. Local LLM: Ollama on UBS cluster
 
-Ollama can serve an LLM on the UBS cluster while Pi runs on the development machine where the Lean/Kern project is configured. Acacia is used in the example below, but another suitable cluster node can be used if Acacia is unavailable.
+Choose one of the following execution modes:
+
+- **Mode A — Development machine + SSH tunnel:** Pi, Lean and Kern
+  run on the development machine. Ollama runs on a directly accessible
+  cluster node such as Acacia, DMIS or Expr.
+
+- **Mode B — Slurm jobs:** Ollama runs as a Slurm job on a GPU node.
+  Pi, Lean and Kern run on the cluster as well, in a separate interactive
+  allocation. This mode is intended for GPUs that are not accessible
+  through the first mode.
+
+Before choosing any mode, make sure you can access the UBS cluster through SSH by following [this Wiki](https://cluster-irisa.univ-ubs.fr/wiki/acces-ssh/).
+
+#### 7.2.1. Mode A: Development machine + SSH tunnel
+
+Ollama can serve an LLM on the UBS cluster while Pi runs on the development machine where the Lean/Kern project is configured. Acacia is used in the example below, but DMIS or Expr nodes can be used if Acacia is unavailable.
 
 The connection uses an SSH tunnel:
 
@@ -464,9 +479,6 @@ Development machine                         Acacia
 ```
 
 The Ollama server listens on Acacia's loopback interface, on a non-default port. The SSH tunnel forwards a local port on the development machine to that endpoint.
-
-#### Step 0: Set up SSH for UBS cluster access
-If not already done, refer to [this Wiki](https://cluster-irisa.univ-ubs.fr/wiki/acces-ssh/) to configure SSH for accessing the UBS cluster.
 
 #### Step 1: Install Ollama in a Conda environment on Acacia
 
@@ -526,6 +538,8 @@ If you already have a suitable Conda environment, you can install Ollama into it
 conda install -c conda-forge ollama
 ```
 
+The Conda package is available from [conda-forge](https://anaconda.org/conda-forge/ollama).
+
 
 Check the installation:
 
@@ -533,7 +547,10 @@ Check the installation:
 ollama --version
 ```
 
-The Conda package is available from [conda-forge](https://anaconda.org/conda-forge/ollama).
+For future executions, activate the Conda environment with:
+```bash
+conda activate ollama-gpu
+```
 
 #### Step 2: Start Ollama on a dedicated local port
 
@@ -657,6 +674,135 @@ Qwen3 8B Q5_K_M (Acacia local)
 ```
 
 Send a simple prompt to verify that inference works before testing the Lean tools.
+
+
+### 7.2.2. Mode B: Run Pi, Lean and Kern on the cluster with Slurm
+
+Use this mode when the GPU resources available through direct SSH access (Mode A) are insufficient for the selected model.
+
+In this configuration, Ollama and Pi/Lean/Kern run in **separate Slurm jobs on the same compute node**. This is required because compute nodes cannot establish TCP connections to one another. Since both jobs run on the same node, Pi can reach Ollama through `127.0.0.1:11421`; no SSH tunnel is needed.
+
+> **Important:** Both jobs must be assigned to the same node, and their combined CPU, memory and GPU requests must fit the node's available resources.
+
+#### Step 1: Check available resources
+
+Inspect the cluster load and identify a suitable node using `sload`. Check that it has the required GPU type and enough available CPU and memory for **both** jobs.
+
+The example below requests one A6000 GPU, four CPUs and 32 GB of RAM for Ollama, plus four CPUs and 8 GB of RAM for Pi/Lean/Kern. Adjust these values to the selected model, the workload and the cluster's scheduling policy.
+
+Create the log directory before submitting the job:
+
+```bash
+mkdir -p output
+```
+
+#### Step 2: Submit the Ollama server job
+
+Specify your email address in the SBATCH argument `--mail-user` of the `ollama_serve.sh` script.
+
+Then submit the job with:
+```bash
+sbatch ollama_serve.sh
+```
+
+The Conda environment `ollama-gpu` must already contain a compatible Ollama installation (refer to step 1 of mode A if not). Download the model before starting the experiment, or ensure it is already available to the Ollama instance.
+
+#### Step 3: Find the node assigned to Ollama
+
+List your jobs:
+
+```bash
+squeue -u "$USER"
+```
+
+Wait until `ollama_serving` is `RUNNING` (state `R`), then note the assigned node. You can also query a specific job:
+
+```bash
+squeue -j <OLLAMA_JOB_ID>
+```
+
+Do not start Pi until the Ollama job is running and its node assignment is known.
+
+#### Step 4: Start Pi on the same node
+
+Use `launch_pi.sh` to request a separate interactive allocation on the Ollama node.
+
+Run it with the node name found in Step 3, for example:
+
+```bash
+./launch_pi.sh sw2
+```
+
+Replace `sw2` with the actual node assigned to the Ollama job.
+
+Slurm must be able to schedule the second job on that node while the Ollama job is running. If the allocation remains pending, check the job's reason with `squeue` and review the available resources and sharing policy; do not assume that a pending allocation means the node name is wrong.
+
+#### Step 5: Verify Ollama from the Pi allocation
+
+Inside the interactive shell allocated by `launch_pi.sh`, verify that you are on the expected node and that Ollama responds:
+
+```bash
+hostname
+curl http://127.0.0.1:11421/api/tags
+```
+
+The hostname should match the node running Ollama, and the API response should list the models available to that Ollama instance.
+
+If the request fails, check that the Ollama job is still running and inspect its log in `output/`.
+
+#### Step 6: Configure Pi
+
+In `~/.pi/agent/models.json`, configure the Ollama provider with the local endpoint:
+
+```json
+{
+  "providers": {
+    "ollama-cluster": {
+      "baseUrl": "http://127.0.0.1:11421/v1",
+      "api": "openai-completions",
+      "apiKey": "ollama",
+      "models": [
+        {
+          "id": "hf.co/Qwen/Qwen3-8B-GGUF:Q5_K_M",
+          "name": "Qwen3 8B Q5_K_M (Ollama cluster)",
+          "api": "openai-completions",
+          "reasoning": false,
+          "contextWindow": 32768,
+          "maxTokens": 8192,
+          "type": "chat",
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        }
+      ]
+    }
+  }
+}
+```
+
+Merge the `ollama-cluster` entry into your existing `providers` object rather than replacing other providers. Adapt the model ID and context/output limits to the model actually installed and the capacity supported by the runtime.
+
+#### Step 7: Run the prototype
+
+From the interactive allocation, navigate to the project directory and launch Pi as usual.
+
+Make sure the project files, Lean toolchain and dependencies required by Kern are available on the cluster. In particular, the isolated Lean test must not need to download the toolchain or Mathlib dependencies at runtime.
+
+When finished, exit the interactive allocation and cancel the Ollama job if it is no longer needed:
+
+```bash
+scancel <OLLAMA_JOB_ID>
+```
+
+#### Troubleshooting checklist
+
+- **The Ollama API is unreachable:** verify that both jobs are on the same node, Ollama is still running, and `OLLAMA_HOST` is `127.0.0.1:11421`.
+- **The Pi allocation stays pending:** inspect the Slurm pending reason and check whether enough CPU and memory remain on the Ollama node.
+- **The model is missing:** run `ollama list` with `OLLAMA_HOST=127.0.0.1:11421` in an environment where the Ollama server's model store is accessible.
+- **Lean tries to download a toolchain in the sandbox:** install the project's pinned toolchain and preload its dependencies when building the Kern image; runtime networking is disabled by design.
 
 
 # Using the agent

@@ -1,15 +1,24 @@
-# To run pi in a interactive mode on UBS cluster nodes
-
 #!/bin/bash -l
 
-# First, run the Ollama server on the cluster and then specify for the `nodelist`
-# argument the node where the server is running to be able to query the LLMs
+# Usage: ./launch_pi.sh <ollama_node>
+
+if [ -z "$1" ]; then
+    echo "Usage: $0 <ollama_node>"
+    exit 1
+fi
+
+OLLAMA_NODE="$1"
 
 salloc \
     --job-name=launch_pi \
     --nodes=1 \
     --cpus-per-task=4 \
-    --nodelist sw2 \
     --mem=8G \
     --time=01:00:00 \
-    srun --pty bash -l
+    --nodelist="$OLLAMA_NODE" \
+    srun --pty bash -c '
+        source ~/.bashrc
+        conda activate ollama-gpu
+        export OLLAMA_HOST=127.0.0.1:11421
+        exec bash -i
+    '

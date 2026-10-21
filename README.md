@@ -448,39 +448,32 @@ This is convenient when credentials should not be persisted in Pi's configuratio
 
 ### 7.2. Local LLM: Ollama on UBS cluster
 
-Choose one of the following execution modes:
+Choose one of the following execution modes based on your target hardware and updated status:
 
-- **Mode A — Development machine + SSH tunnel:** Pi, Lean and Kern
-  run on the development machine. Ollama runs on a directly accessible
-  cluster node such as Acacia, DMIS or Expr.
+- **Mode A — Development machine + SSH tunnel (Acacia Node):** Best for instant development. Ollama runs on Acacia using a **Conda environment (v0.32.15)** to leverage its latest GPU drivers.
+- **Mode B — Slurm jobs (Compute Nodes):** Required for long-running or batch tasks. Ollama runs as a Slurm job using a **standalone home installation (v0.24.0)** to comply with compute nodes that have not been updated yet.
 
-- **Mode B — Slurm jobs:** Ollama runs as a Slurm job on a GPU node.
-  Pi, Lean and Kern run on the cluster as well, in a separate interactive
-  allocation. This mode is intended for GPUs that are not accessible
-  through the first mode.
+Before choosing any mode, make sure you can access the UBS cluster through SSH by following [this Wiki](https://univ-ubs.fr).
 
-Before choosing any mode, make sure you can access the UBS cluster through SSH by following [this Wiki](https://cluster-irisa.univ-ubs.fr/wiki/acces-ssh/).
+---
 
-#### 7.2.1. Mode A: Development machine + SSH tunnel
+#### 7.2.1. Mode A: Development machine + SSH tunnel (Acacia with Conda v0.32.15)
 
-Ollama can serve an LLM on the UBS cluster while Pi runs on the development machine where the Lean/Kern project is configured. Acacia is used in the example below, but DMIS or Expr nodes can be used if Acacia is unavailable.
+Ollama can serve an LLM on Acacia while Pi runs on your development machine. Acacia features recent GPU drivers (**Driver 615.71 / CUDA 13.4**), allowing the use of a modern Ollama environment managed via Conda.
 
 The connection uses an SSH tunnel:
-
 ```text
-Development machine                         Acacia
+Development machine                         Acacia (Conda env)
 +---------------------------+               +---------------------------+
-| Pi                        |               | Ollama                    |
-|                           |               | Qwen3 8B GGUF              |
-| localhost:11421           | <--- SSH ---> | localhost:11421            |
+| Pi                        |               | Ollama (v0.32.15)         |
+|                           |               | Qwen3 8B GGUF             | 
+| localhost:11421           | <--- SSH ---> | localhost:11421           |
 |                           |               |                           |
-| Lean / Kern tools         |               | GPU inference              |
+| Lean / Kern tools         |               | GPU inference (CUDA 13.4) |
 +---------------------------+               +---------------------------+
 ```
 
-The Ollama server listens on Acacia's loopback interface, on a non-default port. The SSH tunnel forwards a local port on the development machine to that endpoint.
-
-#### Step 1: Install Ollama in a Conda environment on Acacia
+##### Step 1: Install Ollama in a Conda environment on Acacia
 
 Connect to Acacia:
 
@@ -552,7 +545,7 @@ For future executions, activate the Conda environment with:
 conda activate ollama-gpu
 ```
 
-#### Step 2: Start Ollama on a dedicated local port
+##### Step 2: Start Ollama on a dedicated local port
 
 Start the Ollama server on Acacia using a non-default port:
 
@@ -566,7 +559,7 @@ By default, Ollama uses port `11434`. Here we use `11421` to avoid accidentally 
 
 If another Ollama server is already running, make sure the CLI commands and API requests target the intended instance and port.
 
-#### Step 3: Download the model and test it
+##### Step 3: Download the model and test it
 
 On a new terminal, with the environment activated, run:
 
@@ -583,7 +576,7 @@ List the locally available models with:
 ollama list
 ```
 
-#### Step 4: Create an SSH tunnel from the development machine
+##### Step 4: Create an SSH tunnel from the development machine
 
 On the machine where Pi and the Lean/Kern project run, open a terminal and execute:
 
@@ -606,7 +599,7 @@ http://localhost:11421
 
 If local port `11421` is already in use, choose another local port and update the Pi configuration accordingly. The remote port can remain `11421`.
 
-#### Step 5: Configure the Ollama provider in Pi
+##### Step 5: Configure the Ollama provider in Pi
 
 On the development machine, edit:
 
@@ -651,7 +644,7 @@ The context and output limits above are initial configuration values. Adjust the
 
 If your `models.json` already contains other providers, merge the `ollama-acacia` entry into the existing JSON rather than replacing the whole file.
 
-#### Step 6: Verify the connection
+##### Step 6: Verify the connection
 
 With the Ollama server running on Acacia and the SSH tunnel open, test the local endpoint from the development machine:
 
@@ -676,13 +669,31 @@ Qwen3 8B Q5_K_M (Acacia local)
 Send a simple prompt to verify that inference works before testing the Lean tools.
 
 
-### 7.2.2. Mode B: Run Pi, Lean and Kern on the cluster with Slurm
+#### 7.2.2. Mode B: Run Pi, Lean and Kern on the cluster with Slurm
 
 Use this mode when the GPU resources available through direct SSH access (Mode A) are insufficient for the selected model.
 
 In this configuration, Ollama and Pi/Lean/Kern run in **separate Slurm jobs on the same compute node**. This is required because compute nodes cannot establish TCP connections to one another. Since both jobs run on the same node, Pi can reach Ollama through `127.0.0.1:11421`; no SSH tunnel is needed.
 
+> **⚠️ Important Version Consideration:** While Mode A uses a Conda environment with a recent Ollama version for updated nodes, the compute nodes targeted by Slurm still feature older production drivers (**Driver 535.26 / CUDA 12.2**). Modern Ollama versions will silently disable GPU execution on these nodes. Therefore, for this mode, **you must use the standalone Ollama v0.24.0 installation located in your home directory** (`~/.local/bin/ollama`) and leave your Conda environment deactivated.
+
 > **Important:** Both jobs must be assigned to the same node, and their combined CPU, memory and GPU requests must fit the node's available resources.
+
+##### Step 0: Install Ollama v0.24.0 in your home directory (One-time setup)
+From the login node, download and extract the compliant version into your local user space (`~/.local`) outside of any Conda environment:
+```bash
+# 1. Clean any legacy binary conflicting paths
+rm -rf ~/.local/bin/ollama ~/.local/lib/ollama
+
+# 2. Download official v0.24.0 Linux archive
+curl -L https://github.com/ollama/ollama/releases/download/v0.24.0/ollama-linux-amd64.tar.zst -o ollama-linux-amd64.tar.zst
+
+# 3. Extract to your local user directory
+tar -C ~/.local -xf ollama-linux-amd64.tar.zst
+rm ollama-linux-amd64.tar.zst
+```
+Ensure your `~/.bashrc` includes your local path (`export PATH="$HOME/.local/bin:$PATH"`). 
+*Do not activate the Conda environment when submitting Slurm jobs.*
 
 #### Step 1: Check available resources
 
@@ -698,14 +709,36 @@ mkdir -p output
 
 #### Step 2: Submit the Ollama server job
 
-Specify your email address in the SBATCH argument `--mail-user` of the `ollama_serve.sh` script.
+Specify your email address in the SBATCH argument `--mail-user` of your server script `ollama_serve.sh`. 
+
+Ensure your script explicitly bypasses Conda, sets your custom port, and forces the runtime library compatibility with the compute node's GPU stack by setting `OLLAMA_LLM_LIBRARY="cuda_v12"`:
+
+```bash
+#!/bin/bash
+#SBATCH --job-name=ollama_serving
+#SBATCH --output=output/ollama_%j.log
+#SBATCH --error=output/ollama_%j.log
+#SBATCH --nodes=1
+#SBATCH --gres=gpu:1
+#SBATCH --time=12:00:00
+
+# Bind explicitly to the standalone v0.24.0 installation path
+export PATH="$HOME/.local/bin:$PATH"
+
+# Force compilation alignment with Driver 535 / CUDA 12.2
+export OLLAMA_LLM_LIBRARY="cuda_v12"
+export OLLAMA_HOST="127.0.0.1:11421"
+
+nohup ollama serve
+wait
+```
 
 Then submit the job with:
 ```bash
 sbatch ollama_serve.sh
 ```
 
-The Conda environment `ollama-gpu` must already contain a compatible Ollama installation (refer to step 1 of mode A if not). Download the model before starting the experiment, or ensure it is already available to the Ollama instance.
+The home directory path `~/.local/bin` must already contain the standalone `v0.24.0` installation (refer to Step 0 of Mode B for the initial extraction setup if missing). Download the model before starting the experiment, or ensure it is already cached in your shared home directory.
 
 #### Step 3: Find the node assigned to Ollama
 
@@ -739,20 +772,24 @@ Slurm must be able to schedule the second job on that node while the Ollama job 
 
 #### Step 5: Verify Ollama from the Pi allocation
 
-Inside the interactive shell allocated by `launch_pi.sh`, verify that you are on the expected node and that Ollama responds:
+Inside the interactive shell allocated by `launch_pi.sh`, verify that you are on the expected node, that you are using the decoupled execution environment, and that Ollama responds:
 
 ```bash
 hostname
-curl http://127.0.0.1:11421/api/tags
+export OLLAMA_HOST=127.0.0.1:11421
+~/.local/bin/ollama list
+curl http://127.0.0
 ```
 
-The hostname should match the node running Ollama, and the API response should list the models available to that Ollama instance.
+The hostname should match the node running Ollama, and the API response should list the models available to that Ollama instance. 
 
-If the request fails, check that the Ollama job is still running and inspect its log in `output/`.
+If the request fails or falls back to CPU, check that the Ollama job is still running and inspect its daemon logs in `output/`.
 
 #### Step 6: Configure Pi
 
-In `~/.pi/agent/models.json`, configure the Ollama provider with the local endpoint:
+In `~/.pi/agent/models.json`, configure the Ollama provider with the local loopback endpoint. 
+
+*Recommendation:* On the cluster's **NVIDIA RTX A6000 (48GB VRAM)**, you can upgrade to a much higher-tier reasoning engine than the baseline 8B. The **Qwen 2.5 32B** model fits entirely in VRAM with plenty of context headroom, providing highly stable text answers:
 
 ```json
 {
@@ -763,8 +800,8 @@ In `~/.pi/agent/models.json`, configure the Ollama provider with the local endpo
       "apiKey": "ollama",
       "models": [
         {
-          "id": "hf.co/Qwen/Qwen3-8B-GGUF:Q5_K_M",
-          "name": "Qwen3 8B Q5_K_M (Ollama cluster)",
+          "id": "qwen2.5:32b",
+          "name": "Qwen 2.5 32B (Ollama cluster GPU)",
           "api": "openai-completions",
           "reasoning": false,
           "contextWindow": 32768,
@@ -799,7 +836,8 @@ scancel <OLLAMA_JOB_ID>
 
 #### Troubleshooting checklist
 
-- **The Ollama API is unreachable:** verify that both jobs are on the same node, Ollama is still running, and `OLLAMA_HOST` is `127.0.0.1:11421`.
+- **The Ollama API is unreachable:** verify that both jobs are on the same node, Ollama is still running, and `OLLAMA_HOST` is explicitly declared as `127.0.0.1:11421`.
+- **The Ollama server falls back to CPU or throws a Driver mismatch warning:** double check that you are running the standalone `v0.24.0` binary and that your Conda environment is **fully deactivated** before submitting the job step.
 - **The Pi allocation stays pending:** inspect the Slurm pending reason and check whether enough CPU and memory remain on the Ollama node.
 - **The model is missing:** run `ollama list` with `OLLAMA_HOST=127.0.0.1:11421` in an environment where the Ollama server's model store is accessible.
 - **Lean tries to download a toolchain in the sandbox:** install the project's pinned toolchain and preload its dependencies when building the Kern image; runtime networking is disabled by design.

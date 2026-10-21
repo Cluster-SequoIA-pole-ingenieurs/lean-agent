@@ -15,22 +15,8 @@ salloc \
     --mem=8G \
     --time=01:00:00 \
     --nodelist="$OLLAMA_NODE" \
-    srun --pty bash -lc '
-        # Initialize Conda
-        source "$(conda info --base)/etc/profile.d/conda.sh"
-
-        # Activate environment
-        conda activate ollama-gpu || exit 1
-
-        # Configure Ollama
+    srun --pty bash -c '
+        source ~/.bashrc
         export OLLAMA_HOST=127.0.0.1:11421
-
-        # Verify environment before opening interactive shell
-        echo "Conda environment: $CONDA_DEFAULT_ENV"
-        echo "Python: $(which python)"
-        echo "Ollama: $(which ollama)"
-        echo "OLLAMA_HOST: $OLLAMA_HOST"
-
-        # Keep the activated environment in the interactive shell
-        exec bash --noprofile --norc -i
+        exec bash -i
     '

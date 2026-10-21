@@ -13,8 +13,11 @@
 #SBATCH --output=output/%x-%j.txt
 
 nvidia-smi
-conda activate ollama-gpu
-# conda list
 
 export OLLAMA_HOST=127.0.0.1:11421
-ollama serve
+export OLLAMA_LLM_LIBRARY="cuda_v12"
+
+ollama --version
+echo "Ollama server started on node : $(hostname)"
+nohup ollama serve
+wait

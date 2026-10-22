@@ -8,7 +8,7 @@ The project investigates how far a deliberately small, local, security-conscious
 
 ## Project background
 
-This project originates from an initial research proposal by Guillaume Bouzigue, which introduced the idea of a minimal harness for AI-assisted Lean theorem proving. The current implementation and experiments build on that initial proposal.
+This project originates from an initial research proposal by Guillaume Bouzige, which introduced the idea of a minimal harness for AI-assisted Lean theorem proving. The current implementation and experiments build on that initial proposal.
 
 - **[Initial project description](docs/project_description.pdf)** — the original two-page research proposal that motivated the project.
 - **[LMBA presentation](docs/LMBA_slides.pdf)** — presentation of the project's motivation, architecture, implementation, and preliminary results for the LMBA research team.

@@ -126,24 +126,30 @@ Solve benchmarks/level_2/sum_squares.lean
 
 follow this workflow:
 
-1. Identify the requested benchmark file.
-2. Inspect the benchmark statement.
-3. Copy the benchmark file to `lean/Main.lean`.
-4. Do not modify the original benchmark file.
-5. Start an experiment run using `experiment_start`, supplying the target theorem's name.
-6. Allow the experiment setup to prepare the working file and its editable regions.
-7. Inspect the fixed theorem statement and the prepared editable regions in `lean/Main.lean`.
-8. Modify only the permitted editable regions.
-9. Use `lean_check` to verify each proof attempt.
-10. Iterate based on the actual Lean output.
-11. When the theorem is accepted by Lean and the proof satisfies the experiment's success criteria, finish the experiment with `experiment_finish` and status `success`.
-12. If the theorem cannot be completed, finish the experiment with status `failure` or `aborted`, as appropriate.
+1. Identify the requested benchmark file and inspect its theorem statement and name.
+2. Call `experiment_start` with the benchmark path, target theorem name, and desired runner. For example:
 
-The benchmark should therefore remain unchanged throughout the experiment.
+   ```text
+   experiment_start({
+     benchmark_file: "lean/benchmarks/level_2/sum_squares.lean",
+     theorem_name: "sum_squares",
+     runner: "direct"
+   })
+   ```
 
-The copy into `Main.lean` is part of experiment setup, but the experiment run itself starts after the benchmark has been instantiated in the working file.
+3. Let `experiment_start` copy the benchmark into `lean/Main.lean` and prepare the editable regions. **Do not copy the file manually or modify the original benchmark.**
+4. If initialization succeeds, inspect `lean/Main.lean` to confirm the fixed theorem statement and prepared editable regions.
+5. Modify only the permitted editable regions, following the editing restrictions below.
+6. Use `lean_check` with the returned `run_id` to verify each proof attempt.
+7. Iterate based on the actual Lean output.
+8. When Lean accepts the proof and it satisfies the experiment's success criteria, call `experiment_finish` with the same `run_id` and status `success`.
+9. If the theorem cannot be completed, finish the run with status `failure` or `aborted`, as appropriate.
 
-For non-benchmark experiments, the human may provide a fixed theorem directly in `Main.lean`. In that case, start the experiment on the existing working file.
+The benchmark source must remain unchanged throughout the experiment. Copying and preparing the working file are responsibilities of `experiment_start`, not the agent.
+
+For non-benchmark experiments, the human may provide a fixed theorem in an existing Lean file. In that case, call `experiment_start` with `theorem_file` and `theorem_name`. The `theorem_file` argument is required for non-benchmark tasks; do not use `benchmark_file` for them. The tool prepares the working file and its editable regions.
+
+Exactly one of `benchmark_file` and `theorem_file` must be supplied to `experiment_start`.
 
 ## Experiment runs
 
@@ -163,15 +169,14 @@ Pi session
 └── Run 3 — ...
 ```
 
-Use `experiment_start` to create a run before attempting proofs.
+Call `experiment_start` to create a run before attempting proofs.
 
-Supply the correct target theorem name when starting an experiment. Do not guess the theorem name if it can be inspected in the working file or benchmark.
-
-The returned `run_id` must be passed to every subsequent `lean_check` call belonging to that experiment.
-
-When the experiment ends, call `experiment_finish` with the same `run_id`.
-
-Do not reuse a `run_id` across different theorem-solving tasks.
+- Supply the correct target theorem name. Inspect the benchmark or working file rather than guessing.
+- For benchmarks, supply `benchmark_file`; for non-benchmark tasks, supply `theorem_file`.
+- Use the returned `run_id` for every `lean_check` call belonging to that experiment.
+- When the experiment ends, call `experiment_finish` with the same `run_id` and the appropriate status: `success`, `failure`, or `aborted`.
+- Do not reuse a `run_id` across different theorem-solving tasks.
+- If initialization fails, resolve the reported issue and retry setup. Do not bypass experiment initialization or manually perform its file-preparation steps.
 
 ## Proof workflow
 

@@ -2,7 +2,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
-import { getEditableRegions } from "/lib/editable-regions.ts";
+import { getEditableRegions } from "./lib/editable-regions.ts";
 
 type EditOperation = {
   oldText: string;

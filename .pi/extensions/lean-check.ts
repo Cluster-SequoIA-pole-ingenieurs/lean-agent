@@ -5,12 +5,13 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 
 import { logExperimentEvent } from "./lib/experiment-log.ts";
+import { prepareTheoremFile } from "./lib/editable-regions.ts";
 
 
 type ExperimentRun = {
   run_id: string;
   theorem_file: string;
-  theorem_name?: string;
+  theorem_name: string;
   benchmark_level?: number;
   runner?: "direct" | "kern";
   started_at: string;
@@ -211,11 +212,10 @@ export default function (pi: ExtensionAPI) {
         "Path to the Lean file containing the fixed theorem statement.",
     }),
 
-    theorem_name: Type.Optional(
-      Type.String({
-        description: "Name of the theorem being solved, if known.",
-      }),
-    ),
+    theorem_name: Type.String({
+      description:
+        "Required name of the theorem or lemma being solved.",
+    }),
 
     benchmark_level: Type.Optional(
       Type.Number({
@@ -235,6 +235,70 @@ export default function (pi: ExtensionAPI) {
 
   async execute(_toolCallId, params, _signal, _onUpdate, _ctx) {
     const projectRoot = process.cwd();
+
+    const leanRoot = path.resolve(projectRoot, "lean");
+    const theoremFilePath = path.resolve(
+      projectRoot,
+      params.theorem_file,
+    );
+
+    // experiment_start must operate only on files inside lean/.
+    const relativePath = path.relative(leanRoot, theoremFilePath);
+
+    if (
+      relativePath.startsWith("..") ||
+      path.isAbsolute(relativePath) ||
+      !relativePath.endsWith(".lean")
+    ) {
+      return {
+        content: [
+          {
+            type: "text",
+            text:
+              "Experiment not started. theorem_file must be a .lean file " +
+              "inside the project's lean/ directory.",
+          },
+        ],
+        details: {
+          status: "error",
+          reason: "invalid_theorem_file",
+        },
+      };
+    }
+
+    let prepared: { modified: boolean };
+
+    try {
+      prepared = await prepareTheoremFile(
+        theoremFilePath,
+        params.theorem_name,
+      );
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : String(error);
+
+      return {
+        content: [
+          {
+            type: "text",
+            text: [
+              "Experiment not started.",
+              `Theorem file: ${params.theorem_file}`,
+              `Theorem: ${params.theorem_name}`,
+              `Reason: ${message}`,
+              "",
+              "Fix the file or select a supported theorem declaration,",
+              "then call experiment_start again before editing.",
+            ].join("\n"),
+          },
+        ],
+        details: {
+          status: "error",
+          reason: "theorem_file_preparation_failed",
+          error: message,
+        },
+      };
+    }
 
     const runId = randomUUID();
     const startedAt = new Date().toISOString();
@@ -257,6 +321,7 @@ export default function (pi: ExtensionAPI) {
         timestamp: startedAt,
         theorem_file: params.theorem_file,
         theorem_name: params.theorem_name,
+        file_prepared: prepared.modified,
         benchmark_level: params.benchmark_level,
         runner: params.runner,
       });

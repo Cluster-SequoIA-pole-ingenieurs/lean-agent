@@ -7,7 +7,8 @@ export type ExperimentEvent =
       run_id: string;
       timestamp: string;
       theorem_file: string;
-      theorem_name?: string;
+      theorem_name: string;
+      file_prepared: boolean;
       benchmark_level?: number;
       runner?: "direct" | "kern";
     }

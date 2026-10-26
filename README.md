@@ -53,7 +53,7 @@ The core loop is:
 
 The **human fixes the mathematical statement**.
 
-The agent may modify the proof, but the theorem statement is authoritative and must not be changed.
+The agent may modify the proof, but the theorem statement is authoritative and cannot be changed.
 
 A proof is considered formally successful only when Lean accepts it.
 
@@ -66,18 +66,18 @@ A Lean-accepted proof is still only a **candidate result**: human verification i
 ```text
 .
 ├── .pi/
-│   └── extensions/
+│   ├── extensions/
+│       ├── edit-guard.ts
 │       ├── lean-check.ts
 │       └── lib/
+│           ├── editable-regions.ts
 │           └── experiment-log.ts
+│   └── settings.py
 ├── docs/
-│       ├── LMBA_slides.pdf
-│       └── project_description.pdf
-├── AGENTS.md
-├── README.md
-├── scripts/
-│   ├── compute_metrics.py
-│   └── inspect_events.py
+│   ├── LMBA_slides.pdf
+│   └── project_description.pdf
+├── experiments/
+│    └── events.jsonl
 ├── lean/
 │   ├── benchmarks/
 │   │   ├── level_0/
@@ -86,12 +86,18 @@ A Lean-accepted proof is still only a **candidate result**: human verification i
 │   │   ├── level_3/
 │   │   └── level_4/
 │   ├── Containerfile
-│   ├── Main.lean
-│   ├── lakefile.toml
 │   ├── lake-manifest.json
-│   └── lean-toolchain
-└── experiments/
-    └── events.jsonl
+│   ├── lakefile.toml
+│   ├── lean-toolchain
+│   └── Main.lean
+├── scripts/
+│   ├── compute_metrics.py
+│   └── inspect_events.py
+├── .gitignore
+├── AGENTS.md
+├── launch_pi.sh
+├── ollama_serve.sh
+└── README.md
 ```
 
 ### Main components
@@ -478,7 +484,7 @@ The connection uses an SSH tunnel:
 Development machine                         Acacia (Conda env)
 +---------------------------+               +---------------------------+
 | Pi                        |               | Ollama (v0.32.15)         |
-|                           |               | Qwen3 8B GGUF             | 
+|                           |               | LLM                       | 
 | localhost:11421           | <--- SSH ---> | localhost:11421           |
 |                           |               |                           |
 | Lean / Kern tools         |               | GPU inference (CUDA 13.4) |
@@ -587,6 +593,10 @@ List the locally available models with:
 ```bash
 ollama list
 ```
+
+The following models have been tested on Acacia:
+* `hf.co/Qwen/Qwen3-8B-GGUF:Q5_K_M`: light LLM, recommended for simple problems
+* `qwen3.5:27b-q4_K_M`: larger LLM, recommended for more complex problems
 
 ##### Step 4: Create an SSH tunnel from the development machine
 
@@ -728,19 +738,23 @@ Ensure your script explicitly bypasses Conda, sets your custom port, and forces 
 ```bash
 #!/bin/bash
 #SBATCH --job-name=ollama_serving
-#SBATCH --output=output/ollama_%j.log
-#SBATCH --error=output/ollama_%j.log
-#SBATCH --nodes=1
-#SBATCH --gres=gpu:1
-#SBATCH --time=12:00:00
+#SBATCH --gres gpu:1
+#SBATCH --cpus-per-task 4
+#SBATCH --constraint a6000
+#SBATCH --mem 32G
+#SBATCH --time=02:00:00
+#SBATCH --mail-type FAIL,END
+#SBATCH --mail-user XXXX@univ-ubs.fr
+#SBATCH --output=output/%x-%j.txt
 
-# Bind explicitly to the standalone v0.24.0 installation path
-export PATH="$HOME/.local/bin:$PATH"
+nvidia-smi
 
-# Force compilation alignment with Driver 535 / CUDA 12.2
+export OLLAMA_HOST=127.0.0.1:11421
+# Force compilation alignment with Driver 535 / CUDA 12
 export OLLAMA_LLM_LIBRARY="cuda_v12"
-export OLLAMA_HOST="127.0.0.1:11421"
 
+ollama --version
+echo "Ollama server started on node : $(hostname)"
 nohup ollama serve
 wait
 ```
@@ -787,10 +801,7 @@ Slurm must be able to schedule the second job on that node while the Ollama job 
 Inside the interactive shell allocated by `launch_pi.sh`, verify that you are on the expected node, that you are using the decoupled execution environment, and that Ollama responds:
 
 ```bash
-hostname
-export OLLAMA_HOST=127.0.0.1:11421
 ~/.local/bin/ollama list
-curl http://127.0.0
 ```
 
 The hostname should match the node running Ollama, and the API response should list the models available to that Ollama instance. 
@@ -801,7 +812,7 @@ If the request fails or falls back to CPU, check that the Ollama job is still ru
 
 In `~/.pi/agent/models.json`, configure the Ollama provider with the local loopback endpoint. 
 
-*Recommendation:* On the cluster's **NVIDIA RTX A6000 (48GB VRAM)**, you can upgrade to a much higher-tier reasoning engine than the baseline 8B. The **Qwen 2.5 32B** model fits entirely in VRAM with plenty of context headroom, providing highly stable text answers:
+*Recommendation:* On the cluster's **NVIDIA RTX A6000 (48GB VRAM)**, you can upgrade to a much higher-tier reasoning engine than the models running on Acacia. The **Qwen 2.5 32B** model fits entirely in VRAM with plenty of context headroom:
 
 ```json
 {
@@ -833,6 +844,8 @@ In `~/.pi/agent/models.json`, configure the Ollama provider with the local loopb
 ```
 
 Merge the `ollama-cluster` entry into your existing `providers` object rather than replacing other providers. Adapt the model ID and context/output limits to the model actually installed and the capacity supported by the runtime.
+
+> **Warning:** Initial experiments with Qwen 2.5 32B were not succesful. Pi regularly stopped in the middle of the reasoning. This behavior has not been observed for later families of Qwen models, namely Qwen 3 and higher. As long as such models cannot be used on cluster nodes because of old Ollama and GPU drivers versions, we recommend going through the Mode A.
 
 #### Step 7: Run the prototype
 
@@ -888,20 +901,29 @@ For example:
 Solve benchmarks/level_2/sum_squares.lean
 ```
 
-Pi should then:
+Pi should inspect the benchmark to identify the target theorem, then call `experiment_start` extension with the benchmark path, theorem name, and selected runner. For example:
 
-1. identify the requested benchmark;
-2. copy it to `lean/Main.lean`;
-3. start an experiment with `experiment_start`;
-4. inspect the fixed theorem statement;
-5. modify only the proof in `Main.lean`;
-6. check each proof attempt with `lean_check`;
-7. iterate based on the actual Lean output;
-8. finish the experiment with `experiment_finish`.
+```bash
+experiment_start({
+  benchmark_file: "lean/benchmarks/level_2/sum_squares.lean",
+  theorem_name: "sum_squares",
+  runner: "direct"
+})
+```
 
-The original benchmark remains unchanged.
+The setup validates the benchmark path, copies the benchmark to lean/Main.lean, and prepares the permitted editable regions. The benchmark source remains unchanged.
 
-The experiment therefore begins after the benchmark has been copied into the working file. This separates benchmark setup from the actual theorem-solving measurements.
+After initialization, Pi should:
+
+1. Inspect the prepared working file and fixed theorem statement.
+
+2. Edit only one authorized region per edit operation.
+
+3. Call `lean_check` with the `run_id` returned by `experiment_start`.
+
+4. Iterate based on the actual Lean output.
+
+5. Call `experiment_finish` with the same `run_id`.
 
 The workflow is:
 
@@ -912,54 +934,47 @@ User
  ▼
 Pi
  │
- ├── copy benchmark → lean/Main.lean
+ ├── experiment_start(benchmark_file, theorem_name, runner)
+ │       ├── validate benchmark path
+ │       ├── copy benchmark → lean/Main.lean
+ │       └── prepare editable regions
  │
- ├── experiment_start
- │
- ├── inspect theorem
- │
- ├── modify proof
- │
+ ├── inspect theorem and editable regions
+ ├── edit one authorized region
  ├── lean_check
- │
- ├── modify proof
- │
+ ├── revise an authorized region
  ├── lean_check
- │
  └── experiment_finish
 ```
 
 For a non-benchmark experiment, the human may instead provide a fixed theorem directly in `lean/Main.lean`. In that case, Pi can start the experiment on the existing working file.
 
-## 2. Fixed theorem statement
+## 2. Fixed theorem statement and editable regions
 
-The theorem statement is fixed throughout an experiment.
+The theorem statement and all content outside the explicitly marked editable regions are fixed throughout an experiment.
 
-The agent must **not**:
+The working file has two permitted editable regions:
 
-* change the theorem name;
-* change the hypotheses;
-* change the conclusion;
-* add or remove assumptions;
-* weaken or strengthen the problem;
-* replace the theorem with an easier equivalent formulation.
-
-Only the proof may be modified in `lean/Main.lean`.
+1. **Auxiliary declarations**, before the target theorem.
+2. **The target theorem's proof body**, inside its `by` block.
 
 For example:
 
 ```lean
 import Mathlib
 
-example (a b c : ℝ) : a * b * c = b * (a * c) := by
-  sorry
+-- EVOLVE-BLOCK-START
+-- Lemmas and other supporting declarations required by the proof go here.
+-- EVOLVE-BLOCK-END
+
+theorem target_theorem : ... := by
+  -- EVOLVE-BLOCK-START
+  sorry  -- the agent will replace sorry by the proof
+  -- EVOLVE-BLOCK-END
 ```
 
-The agent may replace `sorry` with a proof, but must not modify:
+To enforce it, all the commands able to modify files except `edit` command are removed from the agent's available tools. And an edit guard was set up to validate the agent's modifications to `Main.lean` file. Invalid edits are rejected rather than silently accepted (e.g. when the agent tries to modify the two editable regions at the same time). The agent uses the guard's feedback to adapt its edits.
 
-```lean
-(a b c : ℝ) : a * b * c = b * (a * c)
-```
 
 ## 3. Start Pi from the repository root
 
@@ -988,12 +1003,6 @@ For an existing theorem in `Main.lean`:
 
 ```text
 Solve the theorem in lean/Main.lean.
-
-Use lean_check to verify every proof attempt.
-
-If Lean reports an error, inspect the error and iterate.
-
-Do not consider the theorem solved until Lean accepts the proof.
 ```
 
 The expected proof loop is:
@@ -1056,12 +1065,10 @@ The log contains three main event types:
 
 `experiment_start` creates a unique `run_id`.
 
-For a benchmark experiment, the benchmark is copied into `Main.lean` **before** `experiment_start`.
-
 The run records information such as:
 
 * theorem/benchmark file;
-* theorem name when available;
+* theorem name;
 * benchmark level when applicable;
 * selected execution runner;
 * experiment start time.
@@ -1091,7 +1098,7 @@ A typical experiment may therefore produce:
 
 ### Finishing an experiment
 
-When the theorem is solved, call `experiment_finish` with:
+When the theorem is solved, the agent calls `experiment_finish` with:
 
 ```text
 success
@@ -1108,8 +1115,6 @@ If the experiment is intentionally stopped before completion:
 ```text
 aborted
 ```
-
-The raw event log is experimental data and should not be manually edited during an experiment.
 
 ## 6. Choosing the execution backend
 
@@ -1158,9 +1163,9 @@ timeout:    30 seconds
 memory:     1 GiB
 ```
 
-Only the current Lean source file is mounted into the image. The Lean/Mathlib environment remains immutable.
+Only the `Main.lean` file is mounted into the image. The Lean/Mathlib environment remains immutable.
 
-The agent-facing interface is identical regardless of the selected runner.
+The agent-facing interface is identical regardless of the selected runner. The agent uses the direct runner unless explicitly asked to select Kern.
 
 ## 7. Inspecting and computing experiment data
 
@@ -1387,76 +1392,6 @@ Additional metrics can be introduced later, including:
 
 ---
 
-# Experimental roadmap
-
-The project is intentionally developed incrementally.
-
-### Stage 1 — Minimal agent loop
-
-```text
-Pi + LLM + Lean
-```
-
-### Stage 2 — Structured checker
-
-```text
-Pi + LLM
-     │
-     ▼
-lean_check
-     │
-     ▼
-Lean
-```
-
-### Stage 3 — Sandboxed execution
-
-```text
-Pi + LLM
-     │
-     ▼
-lean_check
-     │
-     ▼
-Kern
-     │
-     ▼
-Lean + Mathlib
-```
-
-### Stage 4 — Instrumentation
-
-Measure proof attempts, Lean checks, errors, timing, execution backend,
-and other metrics available from the experiment log.
-
-### Stage 5 — Human verification
-
-Introduce a structured review process separating Lean acceptance from human acceptance.
-
-### Stage 6 — Larger evaluations
-
-Evaluate on:
-
-* standard Lean/formal-mathematics benchmarks;
-* progressively harder theorem collections;
-* selected open problems;
-* partial or conditional formalizations.
-
-### Stage 7 — More sophisticated agents
-
-Only after the minimal system has been measured, consider:
-
-* subgoal tracking;
-* proof-state extraction;
-* proof planning;
-* recursive decomposition;
-* parallel proof search;
-* critic/reviewer agents;
-* local open-weight LLMs;
-* multi-agent workflows.
-
----
-
 # Design principles
 
 ### 1. Human-fixed specification
@@ -1536,11 +1471,12 @@ The long-term objective is therefore not only to produce proofs that Lean accept
 ✓ Event-log validation
 ✓ Metric computation
 ✓ Local LLM (UBS cluster)
+✓ Theorem immutability enforcement
 
-□ Baseline benchmark results
-□ Validator to ensure the problem statement was not changed
+□ Gather feedback from LMBA mathematicians
 □ Human verification workflow
-□ Open-problem experiments
+□ Larger evaluation
+□ Adapt the agent capabilities to the complexity of tackled theorems
 ```
 
 The current prototype demonstrates the infrastructure and feedback loop.

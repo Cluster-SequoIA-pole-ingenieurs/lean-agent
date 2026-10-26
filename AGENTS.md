@@ -26,8 +26,84 @@ In particular:
 * Do not remove assumptions.
 * Do not replace the problem with an easier equivalent problem.
 * Do not modify benchmark source files.
+* Do not change imports or other parts of the file outside the designated editable regions.
 
-Only modify the proof of the theorem in the working file.
+Only modify the permitted auxiliary-declaration and proof regions described below.
+
+## Editable regions
+
+The experiment setup prepares the target theorem file with two designated editable regions:
+
+1. **Auxiliary-declaration region:** for additional declarations needed by the proof, such as helper lemmas and definitions.
+2. **Proof region:** for the body of the target theorem's proof.
+
+These regions are delimited by explicit markers:
+
+```lean
+-- EVOLVE-BLOCK-START
+-- Auxiliary declarations go here.
+-- EVOLVE-BLOCK-END
+
+theorem target_theorem : target_statement := by
+  -- EVOLVE-BLOCK-START
+  sorry
+  -- EVOLVE-BLOCK-END
+```
+
+The actual theorem name and statement depend on the selected task.
+
+### Auxiliary-declaration region
+
+Use this region for supporting declarations required to prove the target theorem.
+
+Examples include:
+
+- Helper lemmas.
+- Auxiliary theorems.
+- Definitions needed by the proof.
+- Other supporting declarations that do not alter the target problem.
+
+Do not use this region to replace or redefine the target problem with an easier one.
+
+### Proof region
+
+Use this region for the target theorem's proof.
+
+The initial proof placeholder is `sorry`. Replace it with an actual proof attempt.
+
+For example:
+
+```lean
+theorem my_theorem (n : ℕ) : n + 0 = n := by
+  -- EVOLVE-BLOCK-START
+  sorry
+  -- EVOLVE-BLOCK-END
+```
+
+Do not treat `sorry` as a completed proof. It is only a placeholder indicating where the proof must be supplied.
+
+### Editing restrictions
+
+**Each `edit` operation must modify only one editable region.**
+
+The auxiliary-declaration region and the proof region are separate, even though both belong to the same theorem-solving task.
+
+Consequently:
+
+* An edit entirely inside the auxiliary-declaration region is permitted.
+* An edit entirely inside the proof region is permitted.
+* A single edit that spans both regions is not permitted.
+* An edit that modifies text outside the editable regions is not permitted.
+* Do not remove, rename, move, or modify the boundary markers.
+* Do not attempt to modify protected content by using another tool or an alternative editing mechanism.
+
+If both regions need changes, perform **two separate edits**, one for each region.
+
+Keep each edit as small and localized as practical. If an edit is rejected, inspect the current file and revise the edit so that it remains entirely within one permitted region.
+
+The editing guard enforces these restrictions. Do not attempt to bypass it.
+
+If the markers are missing, malformed, duplicated, or inconsistent, do not attempt to repair the file by unrestricted editing. Report the problem so that the experiment setup can be corrected.
 
 ## Benchmark workflow
 
@@ -50,23 +126,30 @@ Solve benchmarks/level_2/sum_squares.lean
 
 follow this workflow:
 
-1. Identify the requested benchmark file.
-2. Inspect the benchmark statement.
-3. Copy the benchmark file to `lean/Main.lean`.
-4. Do not modify the original benchmark file.
-5. Start an experiment run using `experiment_start`.
-6. Inspect the fixed theorem statement in `lean/Main.lean`.
-7. Modify only its proof.
-8. Use `lean_check` to verify each proof attempt.
-9. Iterate based on the actual Lean output.
-10. When the theorem is accepted by Lean, finish the experiment with `experiment_finish` and status `success`.
-11. If the theorem cannot be completed, finish the experiment with status `failure` or `aborted` as appropriate.
+1. Identify the requested benchmark file and inspect its theorem statement and name.
+2. Call `experiment_start` with the benchmark path, target theorem name, and desired runner. For example:
 
-The benchmark should therefore remain unchanged throughout the experiment.
+   ```text
+   experiment_start({
+     benchmark_file: "lean/benchmarks/level_2/sum_squares.lean",
+     theorem_name: "sum_squares",
+     runner: "direct"
+   })
+   ```
 
-The copy into `Main.lean` is part of experiment setup, but the experiment run itself starts after the benchmark has been instantiated in the working file.
+3. Let `experiment_start` copy the benchmark into `lean/Main.lean` and prepare the editable regions. **Do not copy the file manually or modify the original benchmark.**
+4. If initialization succeeds, inspect `lean/Main.lean` to confirm the fixed theorem statement and prepared editable regions.
+5. Modify only the permitted editable regions, following the editing restrictions below.
+6. Use `lean_check` with the returned `run_id` to verify each proof attempt.
+7. Iterate based on the actual Lean output.
+8. When Lean accepts the proof and it satisfies the experiment's success criteria, call `experiment_finish` with the same `run_id` and status `success`.
+9. If the theorem cannot be completed, finish the run with status `failure` or `aborted`, as appropriate.
 
-For non-benchmark experiments, the human may provide a fixed theorem directly in `Main.lean`. In that case, start the experiment on the existing working file.
+The benchmark source must remain unchanged throughout the experiment. Copying and preparing the working file are responsibilities of `experiment_start`, not the agent.
+
+For non-benchmark experiments, the human may provide a fixed theorem in an existing Lean file. In that case, call `experiment_start` with `theorem_file` and `theorem_name`. The `theorem_file` argument is required for non-benchmark tasks; do not use `benchmark_file` for them. The tool prepares the working file and its editable regions.
+
+Exactly one of `benchmark_file` and `theorem_file` must be supplied to `experiment_start`.
 
 ## Experiment runs
 
@@ -86,30 +169,34 @@ Pi session
 └── Run 3 — ...
 ```
 
-Use `experiment_start` to create a run before attempting proofs.
+Call `experiment_start` to create a run before attempting proofs.
 
-The returned `run_id` must be passed to every subsequent `lean_check` call belonging to that experiment.
-
-When the experiment ends, call `experiment_finish` with the same `run_id`.
-
-Do not reuse a `run_id` across different theorem-solving tasks.
+- Supply the correct target theorem name. Inspect the benchmark or working file rather than guessing.
+- For benchmarks, supply `benchmark_file`; for non-benchmark tasks, supply `theorem_file`.
+- Use the returned `run_id` for every `lean_check` call belonging to that experiment.
+- When the experiment ends, call `experiment_finish` with the same `run_id` and the appropriate status: `success`, `failure`, or `aborted`.
+- Do not reuse a `run_id` across different theorem-solving tasks.
+- If initialization fails, resolve the reported issue and retry setup. Do not bypass experiment initialization or manually perform its file-preparation steps.
 
 ## Proof workflow
 
 For every proof attempt:
 
 1. Inspect the current Lean file and theorem statement.
-2. Propose or modify the proof.
-3. Run `lean_check`.
-4. Inspect the actual Lean output.
-5. If Lean reports an error, correct the proof based on that error.
-6. Repeat until Lean accepts the proof or a genuine blocker is reached.
+2. Identify whether the required change belongs in the auxiliary-declaration region, the proof region, or both.
+3. If both regions need changes, make two separate edits.
+4. Run `lean_check`.
+5. Inspect the actual Lean output.
+6. If Lean reports an error, correct the proof based on that error.
+7. Repeat until Lean accepts the proof or a genuine blocker is reached.
 
 Do not consider a proof successful because it looks mathematically plausible.
 
-A proof is successful only when Lean accepts it.
+A proof is successful only when Lean accepts it and the experiment's success criteria are satisfied.
 
 Do not silently change the theorem statement to make a proof succeed.
+
+Do not claim success solely because the file compiles if the target theorem still relies on `sorry` or another mechanism that violates the experiment's proof requirements.
 
 ## Lean checking
 
@@ -130,6 +217,8 @@ lake env lean Main.lean
 ```
 
 Use `lake build` only when explicitly asked to verify the whole Lean project.
+
+A successful Lean check establishes that Lean accepts the checked file. It does not, by itself, establish that the target theorem has been proved without placeholders or other disallowed assumptions. Inspect the final proof and apply the experiment's success criteria before reporting success.
 
 ## Kern isolation
 
@@ -167,12 +256,12 @@ The purpose of this experiment is to study a simple, instrumented Pi → Lean fe
 
 The initial scope includes:
 
-* iterative LLM → Lean verification;
-* benchmark-based evaluation;
-* reproducible experiment runs;
-* raw experiment logging;
-* direct versus Kern execution;
-* baseline performance measurements.
+* Iterative LLM → Lean verification.
+* Benchmark-based evaluation.
+* Reproducible experiment runs.
+* Raw experiment logging.
+* Direct versus Kern execution.
+* Baseline performance measurements.
 
 Do not introduce additional frameworks, agents, external services, web searches, or custom automation unless explicitly requested.
 
@@ -182,16 +271,16 @@ The project should remain deliberately small and understandable.
 
 When a proof succeeds:
 
-* report that Lean accepted the proof;
-* report the experiment result;
-* preserve the corresponding experiment log.
+* Report that Lean accepted the proof.
+* Report the experiment result.
+* Preserve the corresponding experiment log.
 
 When a proof cannot be completed, report:
 
-* what was attempted;
-* the latest Lean error;
-* what remains unresolved;
-* the final experiment status.
+* What was attempted.
+* The latest Lean error.
+* What remains unresolved.
+* The final experiment status.
 
 Do not claim mathematical success without Lean verification.
 

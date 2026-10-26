@@ -1,16 +1,18 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "@sinclair/typebox";
 import { execFile } from "node:child_process";
+import { copyFile, rename, unlink } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 
 import { logExperimentEvent } from "./lib/experiment-log.ts";
+import { prepareTheoremFile } from "./lib/editable-regions.ts";
 
 
 type ExperimentRun = {
   run_id: string;
   theorem_file: string;
-  theorem_name?: string;
+  theorem_name: string;
   benchmark_level?: number;
   runner?: "direct" | "kern";
   started_at: string;
@@ -201,21 +203,30 @@ export default function (pi: ExtensionAPI) {
   label: "Start Experiment",
 
   description:
-    "Start a new experiment run for solving a fixed Lean theorem. " +
-    "Use the returned run_id for all subsequent lean_check calls " +
-    "belonging to this theorem-solving task.",
+    "Start a theorem-solving experiment. Provide exactly one of theorem_file " +
+    "for an existing custom theorem file, or benchmark_file to initialize " +
+    "lean/Main.lean from a benchmark.",
 
   parameters: Type.Object({
-    theorem_file: Type.String({
-      description:
-        "Path to the Lean file containing the fixed theorem statement.",
-    }),
-
-    theorem_name: Type.Optional(
+    theorem_file: Type.Optional(
       Type.String({
-        description: "Name of the theorem being solved, if known.",
+        description:
+          "Path to an existing custom Lean file containing the fixed theorem statement. " +
+          "Must be inside lean/ and must not be inside lean/benchmarks/.",
       }),
     ),
+
+    benchmark_file: Type.Optional(
+      Type.String({
+        description:
+          "Path to a benchmark Lean file inside lean/benchmarks/. " +
+          "It is copied to lean/Main.lean before the experiment starts.",
+      }),
+    ),
+
+    theorem_name: Type.String({
+      description: "Required name of the theorem or lemma being solved.",
+    }),
 
     benchmark_level: Type.Optional(
       Type.Number({
@@ -235,13 +246,154 @@ export default function (pi: ExtensionAPI) {
 
   async execute(_toolCallId, params, _signal, _onUpdate, _ctx) {
     const projectRoot = process.cwd();
+    const leanRoot = path.resolve(projectRoot, "lean");
+
+    const hasTheoremFile = params.theorem_file !== undefined;
+    const hasBenchmarkFile = params.benchmark_file !== undefined;
+
+    const reject = (reason: string, message: string) => ({
+      content: [{ type: "text" as const, text: message }],
+      details: { status: "error", reason },
+    });
+
+    if (hasTheoremFile === hasBenchmarkFile) {
+      return reject(
+        "invalid_source_selection",
+        "Experiment not started. Provide exactly one of theorem_file or benchmark_file.",
+      );
+    }
+
+    const isInsideLean = (filePath: string) => {
+      const relative = path.relative(leanRoot, filePath);
+      return (
+        relative !== "" &&
+        !relative.startsWith(`..${path.sep}`) &&
+        relative !== ".." &&
+        !path.isAbsolute(relative) &&
+        relative.endsWith(".lean")
+      );
+    };
+
+    let sourceFilePath: string;
+    let targetFilePath: string;
+
+    if (hasBenchmarkFile) {
+      sourceFilePath = path.resolve(projectRoot, params.benchmark_file!);
+      targetFilePath = path.resolve(leanRoot, "Main.lean");
+
+      const relativeSource = path.relative(leanRoot, sourceFilePath);
+      const isBenchmarkPath =
+        relativeSource.startsWith(`benchmarks${path.sep}`) &&
+        isInsideLean(sourceFilePath);
+
+      if (!isBenchmarkPath) {
+        return reject(
+          "invalid_benchmark_file",
+          "Experiment not started. benchmark_file must be a .lean file inside the project's lean/benchmarks/ directory.",
+        );
+      }
+    } else {
+      sourceFilePath = path.resolve(projectRoot, params.theorem_file!);
+      targetFilePath = sourceFilePath;
+
+      if (!isInsideLean(targetFilePath)) {
+        return reject(
+          "invalid_theorem_file",
+          "Experiment not started. theorem_file must be a .lean file inside the project's lean/ directory.",
+        );
+      }
+
+      const relativeSource = path.relative(leanRoot, sourceFilePath);
+      if (
+        relativeSource === "benchmarks" ||
+        relativeSource.startsWith(`benchmarks${path.sep}`)
+      ) {
+        return reject(
+          "benchmark_source_must_be_immutable",
+          "Experiment not started. Use benchmark_file for files inside lean/benchmarks/; benchmark sources are never edited in place.",
+        );
+      }
+    }
+
+    const relativeTargetFromProject = path.relative(
+      projectRoot,
+      targetFilePath,
+    );
+
+    // Do not reinitialize a file while another run is still active on it.
+    const conflictingRun = [...activeRuns.values()].find(
+      (run) =>
+        path.resolve(projectRoot, run.theorem_file) === targetFilePath,
+    );
+
+    if (conflictingRun) {
+      return reject(
+        "target_file_has_active_run",
+        `Experiment not started. ${relativeTargetFromProject} is already used by active run ${conflictingRun.run_id}. Finish that run before starting another.`,
+      );
+    }
+
+    // Prepare a temporary copy first. Only replace the target after the
+    // theorem and marker structure have passed prepareTheoremFile validation.
+    const tempFilePath = path.join(
+      path.dirname(targetFilePath),
+      `.${path.basename(targetFilePath, ".lean")}.${randomUUID()}.tmp.lean`,
+    );
+
+    let prepared: { modified: boolean };
+    try {
+      await copyFile(sourceFilePath, tempFilePath);
+      prepared = await prepareTheoremFile(
+        tempFilePath,
+        params.theorem_name,
+      );
+
+      if (hasBenchmarkFile || prepared.modified) {
+        // Same-directory rename makes the final replacement atomic on the
+        // target filesystem. The benchmark source itself is never changed.
+        await rename(tempFilePath, targetFilePath);
+      } else {
+        await unlink(tempFilePath);
+      }
+    } catch (error) {
+      try {
+        await unlink(tempFilePath);
+      } catch {
+        // The temporary file may not have been created or may already be gone.
+      }
+
+      const message =
+        error instanceof Error ? error.message : String(error);
+
+      return {
+        content: [
+          {
+            type: "text" as const,
+            text: [
+              "Experiment not started.",
+              `Source file: ${path.relative(projectRoot, sourceFilePath)}`,
+              `Target file: ${relativeTargetFromProject}`,
+              `Theorem: ${params.theorem_name}`,
+              `Reason: ${message}`,
+              "",
+              "Fix the source file or select a supported theorem declaration, then call experiment_start again.",
+            ].join("\n"),
+          },
+        ],
+        details: {
+          status: "error",
+          reason: "theorem_file_preparation_failed",
+          error: message,
+        },
+      };
+    }
 
     const runId = randomUUID();
     const startedAt = new Date().toISOString();
 
     const run: ExperimentRun = {
       run_id: runId,
-      theorem_file: params.theorem_file,
+      theorem_file: relativeTargetFromProject,
       theorem_name: params.theorem_name,
       benchmark_level: params.benchmark_level,
       runner: params.runner,
@@ -255,8 +407,12 @@ export default function (pi: ExtensionAPI) {
         event: "run_start",
         run_id: runId,
         timestamp: startedAt,
-        theorem_file: params.theorem_file,
+        theorem_file: relativeTargetFromProject,
         theorem_name: params.theorem_name,
+        source_file: hasBenchmarkFile
+          ? path.relative(projectRoot, sourceFilePath)
+          : undefined,
+        file_prepared: prepared.modified || hasBenchmarkFile,
         benchmark_level: params.benchmark_level,
         runner: params.runner,
       });
@@ -268,22 +424,21 @@ export default function (pi: ExtensionAPI) {
     return {
       content: [
         {
-          type: "text",
+          type: "text" as const,
           text: [
             "Experiment started.",
             `Run ID: ${runId}`,
-            `Theorem file: ${params.theorem_file}`,
-            params.theorem_name
-              ? `Theorem: ${params.theorem_name}`
+            `Theorem file: ${relativeTargetFromProject}`,
+            hasBenchmarkFile
+              ? `Benchmark source: ${path.relative(projectRoot, sourceFilePath)}`
               : "",
+            `Theorem: ${params.theorem_name}`,
             params.benchmark_level !== undefined
               ? `Benchmark level: ${params.benchmark_level}`
               : "",
-            params.runner
-              ? `Runner: ${params.runner}`
-              : "",
+            params.runner ? `Runner: ${params.runner}` : "",
             "",
-            "Use this run_id for all lean_check calls belonging to this resolution task.",
+            "Use this run_id for all lean_check calls belonging to this theorem-solving task.",
           ]
             .filter(Boolean)
             .join("\n"),
@@ -291,7 +446,10 @@ export default function (pi: ExtensionAPI) {
       ],
       details: {
         run_id: runId,
-        theorem_file: params.theorem_file,
+        theorem_file: relativeTargetFromProject,
+        source_file: hasBenchmarkFile
+          ? path.relative(projectRoot, sourceFilePath)
+          : undefined,
         theorem_name: params.theorem_name,
         benchmark_level: params.benchmark_level,
         runner: params.runner,
@@ -299,7 +457,7 @@ export default function (pi: ExtensionAPI) {
       },
     };
   },
-  });
+});
 
   pi.registerTool({
   name: "experiment_finish",

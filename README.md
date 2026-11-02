@@ -403,6 +403,8 @@ ILaaS (Intelligence Artificielle comme Service) provides a sovereign, OpenAI-com
 
 For this project, ILaaS is configured using the OpenAI Chat Completions protocol.
 
+> **Note:** The endpoint URL you receive in the email when creating your API key may differ from the public documentation. Always use the URL provided in that email (e.g. `devllm.ilaas.fr` instead of `llm.ilaas.fr`).
+
 #### Generating a personal API key
 
 1. Go to the [ILaaS key request page](https://www.ilaas.fr/demande-de-cles-individuelles-ilaas-esr/).
@@ -436,7 +438,7 @@ Configure the provider and model:
 {
   "providers": {
     "ilaas": {
-      "baseUrl": "https://llm.ilaas.fr/v1",
+      "baseUrl": "https://devllm.ilaas.fr/v1",
       "api": "openai-completions",
       "apiKey": "YOUR_ILAAS_API_KEY",
       "models": [
@@ -474,7 +476,7 @@ ILaaS provides access to a wide range of open-source models. As of November 2026
 To see the full list of models available on your instance, query the API:
 
 ```bash
-curl https://llm.ilaas.fr/v1/models \
+curl https://devllm.ilaas.fr/v1/models \
   -H "Authorization: Bearer YOUR_ILAAS_API_KEY"
 ```
 

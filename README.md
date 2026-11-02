@@ -394,26 +394,34 @@ Credentials can be stored in:
 
 This project supports two LLM configurations:
 
-- **RAGaRenn**: a remote endpoint provided by Université de Rennes.
-- **Ollama on UBS cluster**: a local LLM served on the cluster and accessed from the development machine through an SSH tunnel.
+- **ILaaS**: a remote endpoint open to all ESR (Enseignement Supérieur et Recherche) researchers, providing access to a wide range of open-source models via an OpenAI-compatible API. **Recommended as the default.**
+- **Ollama on UBS cluster**: a local LLM served on the cluster and accessed from the development machine through an SSH tunnel (Mode A) or run in parallel on the same compute node via Slurm jobs (Mode B). **Offers greater model flexibility than ILaaS**, but also requires more configuration and is subject to cluster resource availability.
 
-### 7.1. Remote LLM: RAGaRenn
+### 7.1. Remote LLM: ILaaS
 
-RAGaRenn provides an OpenAI-compatible endpoint. For this project, it is configured using the OpenAI Chat Completions protocol.
+ILaaS (Intelligence Artificielle comme Service) provides a sovereign, OpenAI-compatible inference API for researchers in the French higher education and research sector (ESR). It is hosted by INRIA and supported by the French Ministry of Higher Education and Research (MESRE). Your data is never used to retrain AI models.
+
+For this project, ILaaS is configured using the OpenAI Chat Completions protocol.
+
+#### Generating a personal API key
+
+1. Go to the [ILaaS key request page](https://www.ilaas.fr/demande-de-cles-individuelles-ilaas-esr/).
+2. Follow the instructions to generate a personal API key. The process takes a few minutes.
+3. The key starts with `sk-`.
+
+> **Note:** Personal keys are intended for trials, notebooks, and daily use. For production-level usage, application keys can be requested by contacting the ILaaS team at `support@ilaas.fr`, describing your use case (tooling, frequency, intended LLM).
+
+> **Agent usage:** If your use case involves an agent harness (like this project), contact `support@ilaas.fr` to describe your usage before relying on the service heavily.
 
 #### `~/.pi/agent/auth.json`
 
-Create an API key through the [RAGaRenn web interface](https://ragarenn.eskemm-numerique.fr/sso/ch@t/app), under the **Account** tab in the settings.
-
-The key must start with `sk-`.
-
-Store it under the provider name:
+Store the API key under the provider name:
 
 ```json
 {
-  "rennes": {
+  "ilaas": {
     "type": "api_key",
-    "key": "YOUR_RENNES_API_KEY"
+    "key": "YOUR_ILAAS_API_KEY"
   }
 }
 ```
@@ -427,17 +435,17 @@ Configure the provider and model:
 ```json
 {
   "providers": {
-    "rennes": {
-      "baseUrl": "https://ragarenn.eskemm-numerique.fr/sso/ch@t/api",
+    "ilaas": {
+      "baseUrl": "https://llm.ilaas.fr/v1",
       "api": "openai-completions",
-      "apiKey": "YOUR_RENNES_API_KEY",
+      "apiKey": "YOUR_ILAAS_API_KEY",
       "models": [
         {
-          "id": "mistral-small-4-119b-reasoning",
-          "name": "Mistral Small Reasoning (Rennes)",
+          "id": "qwen-3.6-35b-instruct",
+          "name": "Qwen 3.6 35B Instruct (ILaaS)",
           "api": "openai-completions",
-          "reasoning": true,
-          "contextWindow": 128000,
+          "reasoning": false,
+          "contextWindow": 131072,
           "type": "chat"
         }
       ]
@@ -446,30 +454,54 @@ Configure the provider and model:
 }
 ```
 
-Additional models available through RAGaRenn can be configured using the model information provided by its interface.
+#### Available models
+
+ILaaS provides access to a wide range of open-source models. As of November 2026, the following models are available:
+
+| Model | Description |
+|-------|-------------|
+| `qwen-3.8-27b` | Qwen 3.8 27B |
+| `qwen-3.6-35b-instruct` | Qwen 3.6 35B Instruct — **recommended, tested on this project** |
+| `llama-3.3-70b` | Llama 3.3 70B |
+| `llama-3.1-8b` | Llama 3.1 8B |
+| `gemma-4-31b` | Gemma 4 31B |
+| `mistral-small-4-119b` | Mistral Small 4 119B |
+| `mistral-small-3.2-24b` | Mistral Small 3.2 24B |
+| `mistral-medium-latest` | Mistral Medium (latest) |
+| `bge-m3` | BGE M3 (embedding) |
+| `bge-reranker-v2-m3` | BGE Reranker V2 M3 |
+
+To see the full list of models available on your instance, query the API:
+
+```bash
+curl https://llm.ilaas.fr/v1/models \
+  -H "Authorization: Bearer YOUR_ILAAS_API_KEY"
+```
+
+Additional models can be added to the configuration above using the model information returned by the API.
 
 Alternatively, supply the API key through an environment variable:
 
 ```bash
-export RENNES_API_KEY="YOUR_RENNES_API_KEY"
+export ILAAS_API_KEY="YOUR_ILAAS_API_KEY"
 ```
 
 Then reference it in `models.json`:
 
 ```json
-"apiKey": "$RENNES_API_KEY"
+"apiKey": "$ILAAS_API_KEY"
 ```
 
 This is convenient when credentials should not be persisted in Pi's configuration.
 
-> **Warning:** RAGaRenn may occasionally be unavailable and return HTTP 503 errors. This is an external service issue rather than a problem with the Lean/Kern setup.
+> **Recommendation:** For this project, `qwen-3.6-35b-instruct` is the recommended model. It has been tested and works reliably for theorem proving tasks. For simpler problems, smaller models such as `llama-3.1-8b` may suffice and are faster. Larger models such as `llama-3.3-70b` can be tried for more complex theorems if needed.
 
 ### 7.2. Local LLM: Ollama on UBS cluster
 
-Choose one of the following execution modes based on your target hardware and updated status:
+Choose one of the following execution modes based on your target hardware and update status:
 
 - **Mode A — Development machine + SSH tunnel (Acacia Node):** Best for instant development. Ollama runs on Acacia using a **Conda environment (v0.32.15)** to leverage its latest GPU drivers.
-- **Mode B — Slurm jobs (Compute Nodes):** Required for long-running or batch tasks. Ollama runs as a Slurm job using a **standalone home installation (v0.24.0)** to comply with compute nodes that have not been updated yet.
+- **Mode B — Slurm jobs (Compute Nodes):** Required for long-running or batch tasks, or when Mode A resources are insufficient. Ollama runs as a Slurm job using a **standalone home installation (v0.24.0)** to comply with compute nodes that have not been updated yet.
 
 Before choosing any mode, make sure you can access the UBS cluster through SSH by following [this Wiki](https://univ-ubs.fr).
 

@@ -198,6 +198,18 @@ Do not silently change the theorem statement to make a proof succeed.
 
 Do not claim success solely because the file compiles if the target theorem still relies on `sorry` or another mechanism that violates the experiment's proof requirements.
 
+## Mathlib lemma discovery — use `#check`, never guess
+
+Never guess Mathlib lemma names. Discover them systematically using `#check` commands **before** writing any proof logic.
+
+1. Place `#check <name>` commands in the proof region for every lemma you expect to use.
+2. Run `lean_check` and inspect the output: type signatures for existing constants, `Unknown constant` errors for missing ones.
+3. Build the proof using only confirmed lemmas, using the type signatures from the output to write correct tactic applications.
+4. Run `lean_check` again. If errors are not `Unknown constant`, fix the proof logic — not the lemma names.
+5. Clean up the `#check` commands before marking success.
+
+This eliminates wasted `lean_check` calls from wrong names, which is the most common source of inefficiency.
+
 ## Lean checking
 
 The `lean_check` tool supports two runners:

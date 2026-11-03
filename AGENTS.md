@@ -75,6 +75,7 @@ Neither `sorry` nor `admit` is an acceptable final proof, whether used directly 
 * A single edit spanning both regions is not permitted.
 * An edit modifying content outside the editable regions is not permitted.
 * Do not remove, rename, move, or modify the boundary markers.
+* Do not include `-- EVOLVE-BLOCK-START` or `-- EVOLVE-BLOCK-END` in an edit's `oldText`. Target only the content lines between markers.
 * Do not use another tool or editing mechanism to modify protected content or bypass the editing guard.
 
 If both regions need changes, perform two separate edits.

@@ -26,7 +26,8 @@ In particular:
 * Do not remove assumptions.
 * Do not replace the problem with an easier equivalent problem.
 * Do not modify benchmark source files.
-* Do not change imports or other parts of the file outside the designated editable regions.
+* Do not remove imports or change other parts of the file outside the designated editable regions.
+* Do not add imports, unless explicitly asked by the human
 
 Only modify the permitted auxiliary-declaration and proof regions described below.
 
@@ -65,6 +66,8 @@ Examples include:
 
 Do not use this region to replace or redefine the target problem with an easier one.
 
+Auxiliary declarations must not introduce `sorry`, `admit`, or other mechanisms that circumvent proof obligations.
+
 ### Proof region
 
 Use this region for the target theorem's proof.
@@ -80,7 +83,7 @@ theorem my_theorem (n : ℕ) : n + 0 = n := by
   -- EVOLVE-BLOCK-END
 ```
 
-Do not treat `sorry` as a completed proof. It is only a placeholder indicating where the proof must be supplied.
+Do not treat `sorry` or `admit` as a completed proof. They are only placeholders indicating where the proof must be supplied.
 
 ### Editing restrictions
 
@@ -94,6 +97,7 @@ Consequently:
 * An edit entirely inside the proof region is permitted.
 * A single edit that spans both regions is not permitted.
 * An edit that modifies text outside the editable regions is not permitted.
+The two-edit restriction exists because an editing guard prevents modification of the theorem statement, which lies between the two editable regions. An edit spanning both regions could alter or bypass that guard.
 * Do not remove, rename, move, or modify the boundary markers.
 * Do not attempt to modify protected content by using another tool or an alternative editing mechanism.
 
@@ -144,6 +148,13 @@ follow this workflow:
 7. Iterate based on the actual Lean output.
 8. When Lean accepts the proof and it satisfies the experiment's success criteria, call `experiment_finish` with the same `run_id` and status `success`.
 9. If the theorem cannot be completed, finish the run with status `failure` or `aborted`, as appropriate.
+
+| Status | Meaning |
+|---|---|
+| `success` | Lean accepts the proof, with no disallowed placeholders or assumptions, and all experiment success criteria are satisfied. |
+| `failure` | The agent attempted the task but could not complete a valid proof. |
+| `aborted` | The experiment was interrupted, cancelled, or stopped before a meaningful conclusion could be reached. |
+
 
 The benchmark source must remain unchanged throughout the experiment. Copying and preparing the working file are responsibilities of `experiment_start`, not the agent.
 
@@ -198,17 +209,22 @@ Do not silently change the theorem statement to make a proof succeed.
 
 Do not claim success solely because the file compiles if the target theorem still relies on `sorry` or another mechanism that violates the experiment's proof requirements.
 
-## Mathlib lemma discovery — use `#check`, never guess
+## Mathlib lemma discovery
 
-Never guess Mathlib lemma names. Discover them systematically using `#check` commands **before** writing any proof logic.
+Do not rely on guessed Mathlib lemma names when their existence or type is uncertain.
 
-1. Place `#check <name>` commands in the proof region for every lemma you expect to use.
-2. Run `lean_check` and inspect the output: type signatures for existing constants, `Unknown constant` errors for missing ones.
-3. Build the proof using only confirmed lemmas, using the type signatures from the output to write correct tactic applications.
-4. Run `lean_check` again. If errors are not `Unknown constant`, fix the proof logic — not the lemma names.
-5. Clean up the `#check` commands before marking success.
+When needed:
 
-This eliminates wasted `lean_check` calls from wrong names, which is the most common source of inefficiency.
+1. Place temporary `#check <name>` commands in the auxiliary-declaration region, not inside the proof's tactic block.
+2. Run `lean_check` and inspect the output to confirm that the constants exist and understand their types.
+3. Use the confirmed declarations in the proof.
+4. Remove temporary diagnostic commands before marking the experiment successful.
+
+For theorem discovery, prefer checking a small number of relevant candidates rather than exhaustively guessing names.
+
+Use Lean's proof-search facilities, such as `exact?`, `apply?`, or `aesop?`, where appropriate.
+
+Do not introduce unnecessary checking steps when the relevant declarations are already known with sufficient confidence.
 
 ## Lean checking
 
@@ -220,15 +236,6 @@ The `lean_check` tool supports two runners:
 Use the runner requested by the experiment configuration.
 
 When no runner is explicitly requested, use the default configured by the tool.
-
-For direct manual checking, from the project root:
-
-```bash
-cd lean
-lake env lean Main.lean
-```
-
-Use `lake build` only when explicitly asked to verify the whole Lean project.
 
 A successful Lean check establishes that Lean accepts the checked file. It does not, by itself, establish that the target theorem has been proved without placeholders or other disallowed assumptions. Inspect the final proof and apply the experiment's success criteria before reporting success.
 

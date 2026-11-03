@@ -1,5 +1,6 @@
 */.lake
 */__pycache__
+.pi/npm
 
 experiments/
 docs/state_of_the_art
@@ -8,3 +9,6 @@ output/
 
 # IDE
 .vscode
+
+# LEAN
+lean/proofs

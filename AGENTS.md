@@ -214,6 +214,26 @@ The Kern runner provides an isolated execution environment:
 
 Network isolation is intentional and part of the local-first experiment design.
 
+### Timeout handling and runner selection
+
+A `lean_check` timeout does not necessarily indicate an incorrect or overly complex proof.
+
+In particular, `timeout` with `Exit code: none` does not establish whether the time was spent initializing the environment, loading dependencies, elaborating the proof, executing tactics, or checking the resulting term.
+
+When a check times out:
+
+1. Inspect the available execution output and determine whether the failure appears related to environment initialization, dependency loading, proof elaboration, or tactic execution.
+2. If the cause is unclear, retry with the same runner and a reasonable timeout increase, provided the experiment configuration allows it.
+3. Keep the runner selected for the experiment. Do not switch between `direct` and `kern` during an experiment to work around a timeout. If a runner-specific issue is suspected, report it and request or wait for an explicitly configured comparison.
+4. If the timeout appears related to proof elaboration or tactic execution, inspect the proof and consider simpler alternatives.
+5. Use theorem-discovery tactics such as `exact?` and `apply?` when they are likely to identify an existing Mathlib result, not as automatic remedies for timeouts.
+
+Prefer simple proofs and avoid unnecessary dependencies, expensive automation, or repeated searches.
+
+Do not classify a proof as mathematically unsuccessful solely because a runner timed out. If the timeout prevents verification, report the experiment as unresolved or `aborted`, according to the experiment's outcome.
+
+Keep the runner and timeout configuration fixed throughout an experiment. Record any configuration changes explicitly. Results obtained with different runners or configurations should be treated as separate experimental conditions.
+
 ## 7. Experiment logging and reproducibility
 
 Experiments are logged to:

@@ -586,7 +586,7 @@ export default function (pi: ExtensionAPI) {
       // Only allow files inside the project's lean/ directory.
       const relativePath = path.relative(leanRoot, filePath);
 
-      const timeoutMs = params.timeout_ms ?? 30000;
+      const timeoutMs = params.timeout_ms ?? 60000;
       const runner = params.runner ?? "direct";
 
       if (

@@ -152,16 +152,29 @@ A proof is successful only when:
 
 Do not claim success solely because the file compiles. In particular, inspect the final proof and its auxiliary declarations to ensure that the target theorem does not rely on `sorry`, `admit`, or another disallowed mechanism.
 
-### Mathlib lemma discovery
+### Mathlib API discovery — do this BEFORE starting the proof
 
-Do not rely on guessed Mathlib lemma names when their existence or type is uncertain.
+The single biggest source of wasted check rounds is guessing Mathlib lemma names, types, and argument order.
 
-When needed:
+**Rule: if you're uncertain about a lemma's name, type, or argument order, `#check` it in the auxiliary-declaration region *before* writing any proof code.**
 
-1. Place temporary `#check <name>` commands in the auxiliary-declaration region, not inside the proof's tactic block.
-2. Run `lean_check` and inspect the output to confirm that the declarations exist and understand their types.
-3. Use confirmed declarations in the proof.
-4. Remove temporary diagnostic commands before marking the experiment successful.
+```lean
+#check <lemma_name>
+```
+
+**When checking declarations:**
+1. Place `#check <name>` in the auxiliary-declaration region (outside the proof)
+2. Run `lean_check` to see the type signature
+3. Note the argument order and return type
+4. Remove the `#check` line before the final submission
+
+**Key principles:**
+
+- **Mathlib naming doesn't always match intuition.** There is no `eq_two_or_one` for primes — the actual name is `eq_two_or_odd`. When a lemma name feels wrong, try `#check` or search with `grep` before assuming you've misremembered.
+
+- **`#check` is free.** A single `#check` costs zero proof attempts but can prevent multiple failed rounds. Always use it when in doubt.
+
+- **Note the argument order.** Mathlib lemma signatures are not always obvious from their names. For example, `eq_one_or_self_of_dvd` takes the divisor `m` as a separate argument *before* the divisibility proof `hm`.
 
 Prefer checking a small number of relevant candidates over exhaustively guessing names. Do not introduce unnecessary checking steps when the relevant declarations are already known with sufficient confidence.
 
@@ -224,6 +237,114 @@ Raw event logs are measurement data:
 * Compute derived metrics separately from the raw event log.
 
 Examples of derived metrics include success rate, checks to success, and time to success.
+
+## 7.5. Proof development best practices
+
+When developing proofs, follow these guidelines to minimize failed check rounds:
+
+### Avoid nested `have` blocks where inner tactics close their own goals
+
+When a tactic block fully closes its subgoal, Lean reports `"No goals to be solved"` — a diagnostic artifact that clutters output and wastes a check round.
+
+**Bad — nested `by` blocks leaving nothing for the parent:**
+```lean
+have hk : ∃ k, n = 2 * k + 1 := by
+  use (n - 1) / 2
+  have : n = 2 * ((n - 1) / 2) + 1 := by
+    omega  -- closes here, parent block has nothing left
+  omega  -- same
+```
+
+**Better — flatten into a single block or keep facts flat when referenced later:**
+```lean
+have hk : ∃ k, n = 2 * k + 1 := by use (n - 1) / 2; omega
+have h_even : 2 ∣ n ^ 2 + 1 := by rw [hk]; use _; ring
+```
+
+### Use pipe syntax for `rcases` / `cases` branches
+
+When branching on a disjunction `P ∨ Q`, use `|` to separate case names:
+
+**Correct:**
+```lean
+rcases Nat.Prime.eq_two_or_odd hn with hn2 | hnodd  -- pipe separator
+cases h_disj with h1 h2  -- two-line form is also valid
+```
+
+**Incorrect (silent parse, later error):**
+```lean
+rcases h_disj with h1 h2  -- missing |, causes "unexpected identifier" later
+```
+
+### Confirm lemma argument order before applying
+
+Mathlib lemma signatures can be non-obvious. When a tactic reports a type mismatch, check:
+1. Does the lemma take the value as the first or second argument?
+2. Is the hypothesis (e.g., a divisibility proof) the first or second argument?
+
+For `Nat.Prime.eq_one_or_self_of_dvd`: the divisor `Nat` comes first, then the divisibility hypothesis:
+```lean
+hprime.eq_one_or_self_of_dvd 2 h_even  -- 2 is the divisor, h_even proves 2 ∣ n^2+1
+```
+
+### Prefer direct tactics over named intermediate facts
+
+Each `have` declaration introduces a name that must be referenced later. For proofs that only need the fact once, prefer inline tactics:
+
+**Over-engineered:**
+```lean
+have hn3 : n ≥ 3 := by linarith
+have hn9 : n ^ 2 ≥ 9 := by nlinarith
+omega  -- references nothing above, they were just dead weight
+```
+
+**Leaner:**
+```lean
+omega  -- omega can use all available hypotheses directly
+```
+
+### Read the full error output before editing
+
+The Lean output interleaves `"No goals to be solved"` (from empty tactic blocks) with the actual unsolved goal. Always locate the `unsolved goals` section to find the real error. Chasing empty-block errors in isolation wastes check rounds.
+
+### `norm_num` and `ring` have known limitations
+
+`norm_num` cannot evaluate expressions containing free variables.
+`ring` and `ring_nf` do not handle `Nat` division (`/`) because
+it is not a ring operation in `Nat`. When a rewrite has not yet
+substituted away free terms, these tactics will fail.
+
+**Workarounds:** substitute away free variables first with `rw [hk]`,
+then use `ring`. When `ring` cannot handle the expression (e.g.
+`Nat` division), provide an explicit witness via `use <polynomial>`.
+
+```lean
+have h : 2 ∣ n ^ 2 + 1 := by
+  rw [hk]; use 2 * k ^ 2 + 2 * k + 1; ring
+```
+
+### Beware of `simp` loops on rewrite-heavy lemmas
+
+Many Mathlib lemmas (e.g., `Nat.add_mod`, `Nat.mul_mod`) are `simp` rules.
+`simp` can loop on expressions like `(a + b) % n` where each expansion
+produces a sub-expression matching the same pattern.
+
+**Bad — unbounded `simp` can loop:**
+```lean
+simp [Nat.add_mod, Nat.mul_mod]  -- may loop
+```
+
+**Good — use `rw` for one-shot rewrites:**
+```lean
+rw [Nat.add_mod, Nat.mul_mod]
+norm_num
+```
+
+**Good — `simp only` with the minimal set (no global simp lemmas used):**
+```lean
+simp only [Nat.pow_two]
+norm_num
+```
 
 ## 8. Project scope and reporting
 

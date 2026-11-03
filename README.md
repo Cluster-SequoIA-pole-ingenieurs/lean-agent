@@ -69,6 +69,8 @@ A Lean-accepted proof is still only a **candidate result**: human verification i
 │   ├── extensions/
 │       ├── edit-guard.ts
 │       ├── lean-check.ts
+│       ├── pi-permission-system
+│           └── config.json
 │       └── lib/
 │           ├── editable-regions.ts
 │           └── experiment-log.ts
@@ -1272,7 +1274,26 @@ For evaluation, **formal success is determined from the observed Lean checks**:
 a run is considered successfully solved when at least one `lean_check` event
 has `status = "success"`.
 
-## 8. Human verification
+## 8. Proof development best practices (contribute!)
+
+The file [`AGENTS.md`](AGENTS.md) documents the full set of instructions given to the agent,
+including proof rules, automation guidance, and the proof development best
+practices that minimize failed Lean check rounds.
+
+This section is **not considered complete**. We especially encourage
+contributions from math researchers who have worked directly with the agent —
+your experience of what strategies succeed (and which ones reliably fail) is
+the most valuable signal we have. Examples of useful input:
+
+* Which lemma naming conventions in Mathlib are the most reliable to target?
+* Which tactics repeatedly trip up the agent on your area of math?
+* What intermediate lemmas should *never* be stated (they look correct but hide errors)?
+* Which `#check` patterns save the most time?
+
+Open an issue or PR with your observations. The best-practices section is meant
+to be grounded in real collaboration, not hypotheticals.
+
+## 9. Human verification
 
 A successful Lean check means:
 

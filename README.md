@@ -1528,10 +1528,12 @@ The long-term objective is therefore not only to produce proofs that Lean accept
 ✓ Local LLM (UBS cluster)
 ✓ Theorem immutability enforcement
 
+□ Evaluation on reference open-source benchmarks (e.g. MiniF2F)
 □ Gather feedback from LMBA mathematicians
+□ Experiment with LLMs that were pre-trained on formalization tasks
+□ Experiment with multi-agent architectures
+□ Combine formal solving with informal solving
 □ Human verification workflow
-□ Larger evaluation
-□ Adapt the agent capabilities to the complexity of tackled theorems
 ```
 
 The current prototype demonstrates the infrastructure and feedback loop.

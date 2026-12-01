@@ -1,6 +1,7 @@
 */.lake
 */__pycache__
 .pi/npm
+scripts/.cache/
 
 experiments/
 docs/state_of_the_art

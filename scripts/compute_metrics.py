@@ -13,6 +13,70 @@ def parse_timestamp(value: str) -> datetime:
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
+def classify_category(theorem_name: str) -> str:
+    """Derive a MiniF2F problem category from its theorem name.
+
+    Names look like `imo_1969_p2`, `aime_1983_p1`, `amc12a_2019_p21`,
+    `mathd_algebra_478`, `numbertheory_4x3m7y3neq2003`, `induction_...`,
+    `imosl_2008_...`.  Everything unmatched falls back to "other".
+    """
+    if not theorem_name:
+        return "other"
+
+    head = theorem_name.lower()
+
+    if head.startswith("imosl") or head.startswith("imoshort"):
+        return "imo-shortlist"
+    if head.startswith("imo"):
+        return "imo"
+    if head.startswith("aime"):
+        return "aime"
+    if head.startswith("amc12"):
+        return "amc12"
+    if head.startswith("mathd_"):
+        rest = head[len("mathd_"):]
+        if rest.startswith("algebra"):
+            return "mathd-algebra"
+        if rest.startswith("number"):
+            return "mathd-numbertheory"
+        return "mathd-other"
+    if head.startswith("induction"):
+        return "induction"
+    if head.startswith("algebra"):
+        return "algebra"
+    if head.startswith("number"):
+        return "numbertheory"
+    return "other"
+
+
+def classify_benchmark(benchmark_file: str) -> dict:
+    """Derive benchmark family and split from a benchmark file path.
+
+    MiniF2F per-problem files live under
+    ``lean/benchmarks/minif2f/<split>/<name>.lean`` where <split> is one of
+    "test", "valid" (or, for other benchmark suites, "ecf", "formal").
+    Anything outside a known suite is reported as benchmark="custom".
+    """
+    if not benchmark_file:
+        return {"benchmark": None, "split": None}
+
+    parts = Path(benchmark_file).parts
+    result = {"benchmark": "custom", "split": None}
+
+    try:
+        idx = parts.index("minif2f")
+    except ValueError:
+        idx = None
+
+    if idx is not None and idx + 1 < len(parts):
+        result["benchmark"] = "minif2f"
+        split = parts[idx + 1].lower()
+        if split in ("test", "valid"):
+            result["split"] = split
+
+    return result
+
+
 def load_events(path: Path) -> list[dict]:
     events = []
 
@@ -146,8 +210,13 @@ def compute_run_metrics(run: dict) -> dict:
     timeouts = check_statuses.get("timeout", 0)
     cancellations = check_statuses.get("cancelled", 0)
 
+    classification = classify_benchmark(run["benchmark_file"])
+
     return {
         "run_id": run["run_id"],
+        "benchmark": classification["benchmark"],
+        "split": classification["split"],
+        "category": classify_category(run["theorem_name"]),
         "benchmark_file": run["benchmark_file"],
         "theorem_name": run["theorem_name"],
         "benchmark_level": run["benchmark_level"],
@@ -302,6 +371,18 @@ def main():
         "benchmark_level": compute_grouped_metrics(
             run_metrics,
             "benchmark_level",
+        ),
+        "benchmark": compute_grouped_metrics(
+            run_metrics,
+            "benchmark",
+        ),
+        "split": compute_grouped_metrics(
+            run_metrics,
+            "split",
+        ),
+        "category": compute_grouped_metrics(
+            run_metrics,
+            "category",
         ),
         "runner": compute_grouped_metrics(
             run_metrics,

@@ -102,7 +102,7 @@ For example:
 
 ```text
 experiment_start({
-  benchmark_file: "lean/benchmarks/level_2/sum_squares.lean",
+  benchmark_file: "lean/benchmarks/custom/level_2/sum_squares.lean",
   theorem_name: "sum_squares",
   runner: "direct"
 })

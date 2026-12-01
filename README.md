@@ -82,11 +82,14 @@ A Lean-accepted proof is still only a **candidate result**: human verification i
 │    └── events.jsonl
 ├── lean/
 │   ├── benchmarks/
-│   │   ├── level_0/
-│   │   ├── level_1/
-│   │   ├── level_2/
-│   │   ├── level_3/
-│   │   └── level_4/
+│   │   ├── custom/
+│   │   │   ├── level_0/
+│   │   │   ├── level_1/
+│   │   │   ├── level_2/
+│   │   │   ├── level_3/
+│   │   │   └── level_4/
+│   │   └── minif2f/
+│   │       └── test/
 │   ├── Containerfile
 │   ├── lake-manifest.json
 │   ├── lakefile.toml
@@ -914,11 +917,14 @@ The repository contains a small benchmark suite organized by increasing difficul
 
 ```text
 lean/benchmarks/
-├── level_0/
-├── level_1/
-├── level_2/
-├── level_3/
-└── level_4/
+├── custom/
+│   ├── level_0/
+│   ├── level_1/
+│   ├── level_2/
+│   ├── level_3/
+│   └── level_4/
+└── minif2f/
+    └── test/
 ```
 
 The benchmark files are **immutable reference problems**. They must never be modified during an experiment.
@@ -934,14 +940,14 @@ The preferred workflow is to give Pi the benchmark path directly.
 For example:
 
 ```text
-Solve benchmarks/level_2/sum_squares.lean
+Solve benchmarks/custom/level_2/sum_squares.lean
 ```
 
 Pi should inspect the benchmark to identify the target theorem, then call `experiment_start` extension with the benchmark path, theorem name, and selected runner. For example:
 
 ```bash
 experiment_start({
-  benchmark_file: "lean/benchmarks/level_2/sum_squares.lean",
+  benchmark_file: "lean/benchmarks/custom/level_2/sum_squares.lean",
   theorem_name: "sum_squares",
   runner: "direct"
 })
@@ -966,7 +972,7 @@ The workflow is:
 ```text
 User
  │
- │ Solve benchmarks/level_2/sum_squares.lean
+ │ Solve benchmarks/custom/level_2/sum_squares.lean
  ▼
 Pi
  │
@@ -1032,7 +1038,7 @@ The `lean_check` extension expects the Lean project at:
 For a benchmark:
 
 ```text
-Solve benchmarks/level_2/sum_squares.lean
+Solve benchmarks/custom/level_2/sum_squares.lean
 ```
 
 For an existing theorem in `Main.lean`:
@@ -1125,7 +1131,7 @@ Each `lean_check` event records information such as:
 A typical experiment may therefore produce:
 
 ```json
-{"event":"run_start","run_id":"...","theorem_file":"benchmarks/level_2/sum_squares.lean",...}
+{"event":"run_start","run_id":"...","theorem_file":"benchmarks/custom/level_2/sum_squares.lean",...}
 {"event":"lean_check","run_id":"...","status":"error",...}
 {"event":"lean_check","run_id":"...","status":"error",...}
 {"event":"lean_check","run_id":"...","status":"success",...}

@@ -90,6 +90,7 @@ A Lean-accepted proof is still only a **candidate result**: human verification i
 │   │   │   └── level_4/
 │   │   └── minif2f/
 │   │       └── test/
+│   ├── proofs/       # per-run agent-proof snapshots (gitignored)
 │   ├── Containerfile
 │   ├── lake-manifest.json
 │   ├── lakefile.toml
@@ -1157,6 +1158,24 @@ If the experiment is intentionally stopped before completion:
 ```text
 aborted
 ```
+
+On finishing, the harness best-effort snapshots the run's final working file
+into `lean/proofs/` (gitignored) for human inspection:
+
+* `lean/proofs/<run_id>.lean` — a copy of the agent's final artifact (e.g.
+  `lean/Main.lean`) with a context header (run id, theorem, status, started/finished
+  timestamps, `duration_seconds`);
+* `lean/proofs/<run_id>.json` — matching metadata (theorem, runner, benchmark
+  level, status, `started_at`, `finished_at`, `duration_seconds`).
+
+The copy is write-only and never modifies the working file. It is captured on
+every finish (`success`/`failure`/`aborted`); the `.json` `status` field lets you
+filter snapshots by outcome.
+
+Proof capture is **enabled by default** and can be disabled if saving proofs is
+not desired. Set the `LEAN_CAPTURE_PROOFS` environment variable to any of
+`0`/`false`/`no`/`off` to turn it off, or override the output directory with
+`LEAN_PROOFS_DIR` (default `lean/proofs`).
 
 ## 6. Choosing the execution backend
 

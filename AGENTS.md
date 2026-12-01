@@ -121,6 +121,17 @@ Do not modify the working file until initialization succeeds and a valid `run_id
 * Call `experiment_finish` exactly once for each successfully initialized run.
 * Use the same `run_id` when finishing the experiment.
 
+On `experiment_finish`, the harness best-effort snapshots the run's final
+working file to `lean/proofs/` (gitignored): a `<run_id>.lean` copy (with a
+context header) and a `<run_id>.json` metadata sidecar. This is write-only
+output for human inspection; the working file itself (e.g. `lean/Main.lean`)
+remains unmodified by the copy.
+
+Proof capture is **enabled by default** and can be turned off by the user via
+the `LEAN_CAPTURE_PROOFS` environment variable (any of `0`/`false`/`no`/`off`).
+The output directory can be overridden with `LEAN_PROOFS_DIR` (default
+`lean/proofs`).
+
 The final status must reflect the actual outcome:
 
 | Status    | Meaning                                                                                                                      |

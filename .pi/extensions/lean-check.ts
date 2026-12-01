@@ -1,7 +1,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "@sinclair/typebox";
 import { execFile } from "node:child_process";
-import { copyFile, rename, unlink } from "node:fs/promises";
+import { copyFile, mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 
@@ -22,6 +22,21 @@ const activeRuns = new Map<string, ExperimentRun>();
 
 const LAKE_BIN = process.env.LEAN_LAKE_BIN ?? "lake";
 const KERN_BIN = process.env.KERN_BIN ?? "kern";
+
+// Proof capture for human inspection. Enabled by default; disable with e.g.
+// `LEAN_CAPTURE_PROOFS=0` (accepts 0/false/no/off). Override the output dir
+// with `LEAN_PROOFS_DIR` (default: lean/proofs).
+function captureProofsEnabled(): boolean {
+  const v = (process.env.LEAN_CAPTURE_PROOFS ?? "").trim().toLowerCase();
+  return !["0", "false", "no", "off"].includes(v);
+}
+
+function proofDir(projectRoot: string): string {
+  const override = (process.env.LEAN_PROOFS_DIR ?? "").trim();
+  return override
+    ? path.resolve(projectRoot, override)
+    : path.join(projectRoot, "lean", "proofs");
+}
 
 
 type CheckStatus =
@@ -515,6 +530,63 @@ export default function (pi: ExtensionAPI) {
     }
 
     activeRuns.delete(params.run_id);
+
+    // Best-effort: capture the agent's final working file for manual
+    // inspection. Must never prevent the experiment from finishing.
+    if (captureProofsEnabled()) {
+      try {
+        const workingFile = path.resolve(projectRoot, run.theorem_file);
+        const proofDirPath = proofDir(projectRoot);
+        const durationMs = Date.parse(timestamp) - Date.parse(run.started_at);
+        const durationSeconds = Math.round((durationMs / 1000) * 1000) / 1000;
+        await mkdir(proofDirPath, { recursive: true });
+        const content = await readFile(workingFile, "utf8");
+        const header = [
+          "/- Agent-captured proof for manual inspection.",
+          `Run ID: ${params.run_id}`,
+          `Theorem: ${run.theorem_name}`,
+          `Working file: ${run.theorem_file}`,
+          `Status: ${params.status}`,
+          `Started at: ${run.started_at}`,
+          `Finished at: ${timestamp}`,
+          `Duration: ${durationSeconds} s`,
+          run.benchmark_level !== undefined
+            ? `Benchmark level: ${run.benchmark_level}`
+            : "",
+          "-/",
+          "",
+        ]
+          .filter(Boolean)
+          .join("\n");
+        await writeFile(
+          path.join(proofDirPath, `${params.run_id}.lean`),
+          header + "\n\n" + content,
+          "utf8",
+        );
+        await writeFile(
+          path.join(proofDirPath, `${params.run_id}.json`),
+          JSON.stringify(
+            {
+              run_id: params.run_id,
+              theorem_name: run.theorem_name,
+              theorem_file: run.theorem_file,
+              runner: run.runner,
+              benchmark_level: run.benchmark_level,
+              status: params.status,
+              started_at: run.started_at,
+              finished_at: timestamp,
+              duration_seconds: durationSeconds,
+              captured_from: workingFile,
+            },
+            null,
+            2,
+          ),
+          "utf8",
+        );
+      } catch (error) {
+        console.error("Failed to capture agent proof:", error);
+      }
+    }
 
     return {
       content: [

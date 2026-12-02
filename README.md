@@ -928,6 +928,15 @@ lean/benchmarks/
     └── test/
 ```
 
+The two suites serve different goals:
+
+- `custom/level_{0..4}/` — hand-authored tasks of increasing difficulty, for
+  rapid iteration and baseline measurements.
+- `minif2f/test/` — the **MiniF2F** reference benchmark (Lean 4 port of
+  `google-deepmind/miniF2F`, pinned to commit `f0a20e14c1eeccd859d51bb4c2b3ee487889c303`,
+  toolchain Lean 4.27.0), one file per theorem to fit the harness's
+  single-theorem-per-run model. The `test` split holds 244 theorems.
+
 The benchmark files are **immutable reference problems**. They must never be modified during an experiment.
 
 The working theorem is instantiated in:
@@ -1293,7 +1302,7 @@ experiments/
 * whether Lean actually accepted the proof.
 
 `summary.json` contains aggregate metrics, including results grouped by
-benchmark level and execution backend.
+benchmark suite, split (e.g. `test`/`valid`), category, and execution backend.
 
 For evaluation, **formal success is determined from the observed Lean checks**:
 a run is considered successfully solved when at least one `lean_check` event
@@ -1469,6 +1478,46 @@ Additional metrics can be introduced later, including:
 - sandbox startup overhead;
 - human acceptance rate;
 - partial or conditional progress on open problems.
+
+### Evaluation results
+
+This section records measurements from completed evaluation campaigns, one table
+per benchmark suite. The cells are filled in manually from run accounting
+(`experiments/metrics/runs.csv`) or from the aggregates in
+`experiments/metrics/summary.json` (`scripts/compute_metrics.py`); empty cells
+are pending results.
+
+**Custom suite** (`custom/level_{0..4}/`)
+
+| Level    | # problems | Solved | Success rate | Median checks | Median time to success (s) |
+| -------- | ---------- | ------ | ------------ | ------------- | -------------------------- |
+| level_0  | 5 | | | | |
+| level_1  | 3 | | | | |
+| level_2  | 4 | | | | |
+| level_3  | 4 | | | | |
+| level_4  | 4 | | | | |
+| **Total**| **20** | | | | |
+
+**MiniF2F** (`minif2f/test/`, `google-deepmind/miniF2F` @ `f0a20e14`)
+
+The MiniF2F results are reported per category; they can also be grouped by
+`split` and `category` via the `by.split` / `by.category` / `by.benchmark`
+aggregates in `summary.json`.
+
+| Category            | # problems | Solved | Success rate | Median checks | Median time to success (s) |
+| ------------------- | ---------- | ------ | ------------ | ------------- | -------------------------- |
+| aime                | 15 | | | | |
+| algebra             | 18 | | | | |
+| amc12               | 6 | | | | |
+| amc12a              | 24 | | | | |
+| amc12b              | 15 | | | | |
+| imo                 | 19 | | | | |
+| imoshortlist        | 1 | | | | |
+| induction           | 8 | | | | |
+| mathd_algebra       | 70 | | | | |
+| mathd_numbertheory  | 60 | | | | |
+| numbertheory        | 8 | | | | |
+| **Total (test)**    | **244** | | | | |
 
 ---
 

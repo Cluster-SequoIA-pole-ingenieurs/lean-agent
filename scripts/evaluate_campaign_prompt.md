@@ -10,7 +10,11 @@ Evaluate the chunked MiniF2F campaign in <campaign>.jsonl (see AGENTS.md for
 harness rules — target theorems, EVOLVE regions, sorry-free, one run at a time).
 
 Read the manifest and run the rows with "chunk": <N>, in ascending "index"
-order. For each row:
+order. For each row, call `experiment_start` **immediately — before any proof
+reasoning** — the instant you have read the row's theorem name and statement. Do
+not plan the proof, look up lemmas, or attempt anything Lean-dependent before
+the run is initialized; reasoning prior to `experiment_start` cannot be verified
+and wastes context. Then for each row:
   experiment_start(benchmark_file=<row.benchmark_file>, theorem_name=<row.theorem_name>)
   → prove it (edit only the EVOLVE blocks) with lean_check, stopping after
     <row.budget.max_checks> checks or <row.budget.max_seconds>s elapsed

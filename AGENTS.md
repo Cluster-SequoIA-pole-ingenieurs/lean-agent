@@ -92,6 +92,21 @@ An experiment run corresponds to one theorem-solving task. A Pi session may cont
 
 When asked to solve a benchmark:
 
+> **Call `experiment_start` first — before any reasoning.**
+>
+> The moment you have identified the benchmark file and read the theorem name and
+> statement, call `experiment_start` immediately. Do **not** start reasoning about
+> the proof, do **not** plan strategies, do **not** look up lemmas or names, and
+> do **not** try to write a proof that depends on Lean's feedback before the run is
+> initialized. `experiment_start` is a cheap bookkeeping call: it records the run
+> and prepares `lean/Main.lean`. Until it returns a valid `run_id` there is nothing
+> to check, `lean/Main.lean` is not yet the working file, and any Lean-dependent
+> reasoning you do beforehand is wasted context — it can neither be verified nor
+> inform the proof. Initialize first; assign the returned `run_id`; only then read
+> `lean/Main.lean` and begin proof development.
+
+Steps:
+
 1. Identify the requested benchmark file and inspect its theorem name and statement.
 2. Call `experiment_start` with the benchmark path, theorem name, and requested runner.
 3. Let `experiment_start` copy the benchmark into `lean/Main.lean` and prepare the editable regions.

@@ -117,7 +117,14 @@ def build_runs(events: list[dict]) -> list[dict]:
 
         runs[run_id] = {
             "run_id": run_id,
-            "benchmark_file": event.get("theorem_file"),
+            # Classify by the source benchmark file (source_file), not the
+            # prepared working copy: theorem_file is normally lean/Main.lean.
+            # Runs started from a plain theorem_file (non-benchmark) have no
+            # source_file, so fall back to theorem_file.
+            "theorem_file": event.get("theorem_file"),
+            "benchmark_file": (
+                event.get("source_file") or event.get("theorem_file")
+            ),
             "theorem_name": event.get("theorem_name"),
             "benchmark_level": event.get("benchmark_level"),
             "configured_runner": event.get("runner"),

@@ -1504,20 +1504,20 @@ The MiniF2F results are reported per category; they can also be grouped by
 `split` and `category` via the `by.split` / `by.category` / `by.benchmark`
 aggregates in `summary.json`.
 
-| Category            | # problems | Solved | Success rate | Median checks | Median time to success (s) |
-| ------------------- | ---------- | ------ | ------------ | ------------- | -------------------------- |
-| aime                | 15 | | | | |
-| algebra             | 18 | | | | |
-| amc12               | 6 | | | | |
-| amc12a              | 24 | | | | |
-| amc12b              | 15 | | | | |
-| imo                 | 19 | | | | |
-| imoshortlist        | 1 | | | | |
-| induction           | 8 | | | | |
-| mathd_algebra       | 70 | | | | |
-| mathd_numbertheory  | 60 | | | | |
-| numbertheory        | 8 | | | | |
-| **Total (test)**    | **244** | | | | |
+| Category            | # problems | Solved | Auto | Subst | Success rate | Median checks | Median time to success (s) |
+| ------------------- | ---------- | ------ | ---- | ----- | ------------ | ------------- | -------------------------- |
+| aime                | 15 | | | | | | |
+| algebra             | 18 | | | | | | |
+| amc12               | 6 | | | | | | |
+| amc12a              | 24 | | | | | | |
+| amc12b              | 15 | | | | | | |
+| imo                 | 19 | | | | | | |
+| imoshortlist        | 1 | | | | | | |
+| induction           | 8 | | | | | | |
+| mathd_algebra       | 70 | 14 | 13 | 0 | 100% | 1 | 12.5 |
+| mathd_numbertheory  | 60 | | | | | | |
+| numbertheory        | 8 | | | | | | |
+| **Total (test)**    | **244** | | | | | | |
 
 ---
 

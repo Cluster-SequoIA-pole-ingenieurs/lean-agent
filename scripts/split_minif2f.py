@@ -48,7 +48,7 @@ def parse_split(text: str) -> list[dict]:
         m = _DECL_RE.match(raw)
         if m:
             if cur_name is not None:
-                problems.append({"name": cur_name, "body": "\n".join(body)})
+                problems.append({"name": cur_name, "body": _blank_body("\n".join(body))})
             cur_name = m.group(2)
             body = lead + [raw]
             lead = []
@@ -57,8 +57,25 @@ def parse_split(text: str) -> list[dict]:
         # else: prelude lines (imports / open scoped) before the first theorem
         # are dropped; emit() supplies its own header. Only comments reach `lead`.
     if cur_name is not None:
-        problems.append({"name": cur_name, "body": "\n".join(body)})
+        problems.append({"name": cur_name, "body": _blank_body("\n".join(body))})
     return problems
+
+
+def _blank_body(s: str) -> str:
+    """Replace a theorem's proof body with a `sorry` placeholder.
+
+    Upstream miniF2F ships a completed proof for a few theorems (e.g.
+    mathd_algebra_302, mathd_numbertheory_66); benchmarks must expose only the
+    fixed statement, never the solution. We truncate the declaration at its
+    first `:=` (after the `theorem` keyword) and re-emit `:= by sorry`.
+    """
+    i = s.find("theorem")
+    if i == -1:
+        return s
+    j = s.find(":=", i)
+    if j == -1:
+        return s  # no body separator; leave unchanged
+    return s[:j].rstrip() + " := by\n  sorry"
 
 
 def emit(problem: dict, out_dir: Path, extra_imports: list[str]) -> None:

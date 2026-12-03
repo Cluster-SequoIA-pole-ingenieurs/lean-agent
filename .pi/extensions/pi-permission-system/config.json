@@ -5,7 +5,9 @@
       "*": "allow",
       "*.env": "deny",
       "*.env.*": "deny",
-      "lean/proofs*": "ask"
+      "lean/proofs*": "ask",
+      "lean/.lake/packages/mathlib/Archive": "deny",
+      "lean/.lake/packages/mathlib/Archive/**": "deny"
     },
     "bash": {
       "*": "allow",

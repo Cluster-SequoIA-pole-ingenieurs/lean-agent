@@ -1506,7 +1506,7 @@ aggregates in `summary.json`.
 
 | Category            | # problems | Solved | Auto | Subst | Success rate | Median checks | Median time to success (s) |
 | ------------------- | ---------- | ------ | ---- | ----- | ------------ | ------------- | -------------------------- |
-| aime                | 15 | | | | | | |
+| aime                | 15 | 15 | 2| 13| 100%| 3| 328|
 | algebra             | 18 | | | | | | |
 | amc12               | 6 | | | | | | |
 | amc12a              | 24 | | | | | | |

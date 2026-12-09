@@ -1515,7 +1515,7 @@ statements needed genuine reasoning rather than trivial automation.
 
 The campaign below was run on **7–8 December 2026** with the Pi agent equipped
 with the **Kimi K3** LLM, temporarily made available via ILaaS & GENCI in the
-context of the **IA Jam**. A second campaign with **Deepseek-V4-Flash-0731**
+context of the **IA Jam**. A second campaign with **DeepSeek-V4-Flash-0731**
 is being run on the same benchmark; its results are pending.
 
 **MiniF2F** (`minif2f/test/`, `google-deepmind/miniF2F` @ `f0a20e14`)
@@ -1540,9 +1540,9 @@ obtained with `--group prefix`.
 | mathd-algebra       | 70 | 68 | 42 | 26 | 97.1% | 1.03 | 1 | 58 |
 | mathd-numbertheory  | 60 | 60 | 20 | 40 | 100% | 1.02 | 1 | 61 |
 | numbertheory        | 8 | 7 | 0 | 7 | 87.5% | 1.12 | 4 | 269 |
-| **Total (test)**    | **244** | **225** | **69** | **156** | **92.2%** | **1.08** | – | – |
+| **Total (test)**    | **244** | **225** | **69** | **156** | **92.2%** | **1.08** | **1** | **75** |
 
-**Deepseek-V4-Flash-0731** (results pending)
+**DeepSeek-V4-Flash-0731** (results pending)
 
 Same `--group category` report; to be filled once the campaign completes.
 The `# problems` column is model-independent and already set:

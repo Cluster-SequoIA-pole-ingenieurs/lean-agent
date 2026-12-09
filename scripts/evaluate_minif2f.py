@@ -36,7 +36,9 @@ file). A problem that was attempted several times counts as solved as soon as
 at least one of its attempts (runs) succeeded ("best of n"); its reported
 checks/time-to-success are those of the best (fewest checks) successful
 attempt, and "mean attempts" is the average number of runs per problem in a
-group.
+group. The TOTAL row additionally reports the *overall* median checks and
+median time-to-success computed across all solved problems (all categories
+combined).
 
 Example workflow
 ----------------
@@ -359,6 +361,8 @@ def cmd_report(args):
     print("-" * len(header))
 
     total_probs = total_solved = total_att = total_auto = total_subst = 0
+    total_mc_vals: list = []
+    total_mt_vals: list = []
     for cat, group in sorted(groups.items()):
         n = len(group)
         solved_probs = [p for p in group if p["solved"]]
@@ -369,12 +373,12 @@ def cmd_report(args):
         )
 
         # checks / time are over *solved* problems, using the best attempt.
-        mc = median([
-            p["best"]["checks_to_success"] for p in solved_probs
-        ])
-        mt = median([
-            p["best"]["time_to_success_s"] for p in solved_probs
-        ])
+        mc_vals = [p["best"]["checks_to_success"] for p in solved_probs]
+        mt_vals = [p["best"]["time_to_success_s"] for p in solved_probs]
+        mc = median(mc_vals)
+        mt = median(mt_vals)
+        total_mc_vals += mc_vals
+        total_mt_vals += mt_vals
 
         total_probs += n
         total_solved += len(solved_probs)
@@ -405,18 +409,23 @@ def cmd_report(args):
             )
 
     print("-" * len(header))
+    # Overall medians across all solved problems (all categories combined).
+    mc_all = median(total_mc_vals)
+    mt_all = median(total_mt_vals)
     if args.audit:
         print(
             f"{'TOTAL':<18} {total_probs:<6} {total_solved:<6} "
             f"{total_auto:<5} {total_subst:<6} "
             f"{total_solved / total_probs if total_probs else 0.0:>6.1%}   "
             f"{fmt(total_att / total_probs if total_probs else None):<11}"
+            f"{fmt(mc_all):<11} {fmt(mt_all)}s"
         )
     else:
         print(
             f"{'TOTAL':<18} {total_probs:<6} {total_solved:<6} "
             f"{total_solved / total_probs if total_probs else 0.0:>6.1%}   "
             f"{fmt(total_att / total_probs if total_probs else None):<11}"
+            f"{fmt(mc_all):<11} {fmt(mt_all)}s"
         )
 
 

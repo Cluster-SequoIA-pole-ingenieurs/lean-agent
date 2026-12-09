@@ -1515,7 +1515,7 @@ statements needed genuine reasoning rather than trivial automation.
 
 The campaign below was run on **7–8 December 2026** with the Pi agent equipped
 with the **Kimi K3** LLM, temporarily made available via ILaaS & GENCI in the
-context of the **IA Jam**. A second campaign with **DeepSeek-V4-Flash-0731**
+context of an **IA Jam**. A second campaign with **DeepSeek-V4-Flash-0731** from Albert API
 is being run on the same benchmark; its results are pending.
 
 **MiniF2F** (`minif2f/test/`, `google-deepmind/miniF2F` @ `f0a20e14`)
@@ -1527,7 +1527,7 @@ category can be compared across models directly. A finer breakdown (e.g.
 `amc12a` / `amc12b` shown separately, or all `mathd_*` merged) can be
 obtained with `--group prefix`.
 
-**Kimi K3** (IA Jam, 7–8 December 2026)
+**Kimi K3** (512k context window, 64k max output, high reasoning, max 2 minutes per Lean check)
 
 | Category            | # problems | Solved | Auto | Subst | Success rate | Mean attempts | Median checks | Median time to success (s) |
 | ------------------- | ---------- | ------ | ---- | ----- | ------------ | ------------- | ------------- | -------------------------- |
@@ -1542,7 +1542,7 @@ obtained with `--group prefix`.
 | numbertheory        | 8 | 7 | 0 | 7 | 87.5% | 1.12 | 4 | 269 |
 | **Total (test)**    | **244** | **225** | **69** | **156** | **92.2%** | **1.08** | **1** | **75** |
 
-**DeepSeek-V4-Flash-0731** (results pending)
+**DeepSeek-V4-Flash-0731** (results pending, 131k context window, 32k max output, high reasoning, max 2 minutes per Lean check)
 
 Same `--group category` report; to be filled once the campaign completes.
 The `# problems` column is model-independent and already set:

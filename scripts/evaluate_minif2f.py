@@ -29,6 +29,15 @@ is allowed before it must be finished with status `failure`). Genuine pass@k
 would require fresh, state-free attempts per problem, which do not fit one
 chunked session.
 
+Reporting unit (report command)
+-------------------------------
+The report collapses all experiment runs onto *problems* (one per benchmark
+file). A problem that was attempted several times counts as solved as soon as
+at least one of its attempts (runs) succeeded ("best of n"); its reported
+checks/time-to-success are those of the best (fewest checks) successful
+attempt, and "mean attempts" is the average number of runs per problem in a
+group.
+
 Example workflow
 ----------------
 1. python3 scripts/evaluate_minif2f.py plan --category mathd_algebra \\
@@ -300,13 +309,30 @@ def cmd_report(args):
         return m["checks_to_success"] is not None and \
             m["checks_to_success"] <= args.budget_checks
 
-    groups = defaultdict(list)
+    # Collapse runs onto *problems* (distinct benchmark files): a problem is
+    # solved as soon as ANY of its attempts (runs) succeeds. When several
+    # attempts succeeded, the "best" one (fewest checks) carries the reported
+    # checks/time-to-success. "Mean attempts" is the average number of runs
+    # per problem.
+    problems = {}
     for m in metrics:
-        groups[group_value(m, args.group)].append(m)
+        key = m["benchmark_file"] or m["theorem_name"]
+        problems.setdefault(key, {"attempts": []})["attempts"].append(m)
+
+    groups = defaultdict(list)
+    for p in problems.values():
+        p["solved"] = [m for m in p["attempts"] if solved_in_budget(m)]
+        p["best"] = (
+            min(p["solved"], key=lambda m: m["checks_to_success"])
+            if p["solved"] else None
+        )
+        groups[group_value(p["attempts"][0], args.group)].append(p)
 
     print(f"Comment: report grouped by {args.group!r} "
           f"(coarse=compute_metrics; prefix=README rows)")
-    print(f"budget: solved with checks_to_success "
+    print("Unit: problems (distinct benchmark files); a problem is solved if "
+          "ANY of its attempts succeeded")
+    print(f"budget: solved with best checks_to_success "
           f"<= {args.budget_checks if args.budget_checks is not None else 'any'}")
     if args.audit:
         print("audit: solved proofs split into 'auto' (<=3 command lines using "
@@ -324,35 +350,40 @@ def cmd_report(args):
         return f"{x:.2f}" if x is not None else "\u2013"
 
     if args.audit:
-        header = ("Category | #runs | solved | auto | subst | rate | "
-                  "median checks | median time (s)")
+        header = ("Category | #probs | solved | auto | subst | rate | "
+                  "mean att | best checks | best time (s)")
     else:
-        header = "Category | #runs | solved | rate | median checks | median time (s)"
+        header = ("Category | #probs | solved | rate | mean att | "
+                  "best checks | best time (s)")
     print(header)
     print("-" * len(header))
 
-    total_runs = total_solved = total_auto = total_subst = 0
-    for cat, runs_group in sorted(groups.items()):
-        solved_ids = {m["run_id"] for m in runs_group if solved_in_budget(m)}
+    total_probs = total_solved = total_att = total_auto = total_subst = 0
+    for cat, group in sorted(groups.items()):
+        n = len(group)
+        solved_probs = [p for p in group if p["solved"]]
+        rate = len(solved_probs) / n if n else 0.0
+        mattempts = (
+            sum(len(p["attempts"]) for p in group) / n
+            if n else None
+        )
 
-        # median checks / time are over *solved* runs only.
+        # checks / time are over *solved* problems, using the best attempt.
         mc = median([
-            m["checks_to_success"] for m in runs_group
-            if m["checks_to_success"] is not None
+            p["best"]["checks_to_success"] for p in solved_probs
         ])
         mt = median([
-            m["time_to_success_s"] for m in runs_group
-            if m["time_to_success_s"] is not None
+            p["best"]["time_to_success_s"] for p in solved_probs
         ])
 
-        rate = len(solved_ids) / len(runs_group) if runs_group else 0.0
+        total_probs += n
+        total_solved += len(solved_probs)
+        total_att += sum(len(p["attempts"]) for p in group)
 
         if args.audit:
             auto = subst = unknown = 0
-            for m in runs_group:
-                if m["run_id"] not in solved_ids:
-                    continue
-                cls = classify_proof(read_proof_body(m["run_id"]))
+            for p in solved_probs:
+                cls = classify_proof(read_proof_body(p["best"]["run_id"]))
                 if cls == "auto":
                     auto += 1
                 elif cls == "substantive":
@@ -362,31 +393,30 @@ def cmd_report(args):
             total_auto += auto
             total_subst += subst
             print(
-                f"{cat:<18} {len(runs_group):<6} {len(solved_ids):<6} "
+                f"{cat:<18} {n:<6} {len(solved_probs):<6} "
                 f"{auto:<5} {subst:<6} {rate:>6.1%}   "
-                f"{fmt(mc):<10} {fmt(mt)}s"
+                f"{fmt(mattempts):<11} {fmt(mc):<11} {fmt(mt)}s"
                 + (f"  (n/a={unknown})" if unknown else "")
             )
         else:
             print(
-                f"{cat:<18} {len(runs_group):<6} {len(solved_ids):<6} "
-                f"{rate:>6.1%}   {fmt(mc):<10} {fmt(mt)}s"
+                f"{cat:<18} {n:<6} {len(solved_probs):<6} "
+                f"{rate:>6.1%}   {fmt(mattempts):<11} {fmt(mc):<11} {fmt(mt)}s"
             )
-
-        total_runs += len(runs_group)
-        total_solved += len(solved_ids)
 
     print("-" * len(header))
     if args.audit:
         print(
-            f"{'TOTAL':<18} {total_runs:<6} {total_solved:<6} "
+            f"{'TOTAL':<18} {total_probs:<6} {total_solved:<6} "
             f"{total_auto:<5} {total_subst:<6} "
-            f"{total_solved / total_runs if total_runs else 0.0:>6.1%}"
+            f"{total_solved / total_probs if total_probs else 0.0:>6.1%}   "
+            f"{fmt(total_att / total_probs if total_probs else None):<11}"
         )
     else:
         print(
-            f"{'TOTAL':<18} {total_runs:<6} {total_solved:<6} "
-            f"{total_solved / total_runs if total_runs else 0.0:>6.1%}"
+            f"{'TOTAL':<18} {total_probs:<6} {total_solved:<6} "
+            f"{total_solved / total_probs if total_probs else 0.0:>6.1%}   "
+            f"{fmt(total_att / total_probs if total_probs else None):<11}"
         )
 
 
@@ -441,8 +471,9 @@ def main():
     )
     r.add_argument(
         "--budget-checks", type=int,
-        help="count a run as solved only if checks_to_success <= this; "
-             "omit to count any measured success",
+        help="count a problem as solved only if its best successful attempt "
+             "used at most this many checks; omit to count any measured "
+             "success",
     )
     r.add_argument(
         "--audit", action="store_true",

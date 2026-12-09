@@ -1482,42 +1482,83 @@ Additional metrics can be introduced later, including:
 ### Evaluation results
 
 This section records measurements from completed evaluation campaigns, one table
-per benchmark suite. The cells are filled in manually from run accounting
-(`experiments/metrics/runs.csv`) or from the aggregates in
-`experiments/metrics/summary.json` (`scripts/compute_metrics.py`); empty cells
-are pending results.
+per benchmark suite. The MiniF2F table below is generated from the raw event
+log with:
 
-**Custom suite** (`custom/level_{0..4}/`)
+```bash
+python3 scripts/evaluate_minif2f.py report --group category --audit
+```
 
-| Level    | # problems | Solved | Success rate | Median checks | Median time to success (s) |
-| -------- | ---------- | ------ | ------------ | ------------- | -------------------------- |
-| level_0  | 5 | | | | |
-| level_1  | 3 | | | | |
-| level_2  | 4 | | | | |
-| level_3  | 4 | | | | |
-| level_4  | 4 | | | | |
-| **Total**| **20** | | | | |
+The report aggregates results per *problem* (distinct benchmark file): a
+problem counts as solved as soon as at least one of its attempts (experiment
+runs) succeeded, and the reported checks / time-to-success are those of the
+best (fewest checks) successful attempt. Per-run accounting remains
+available in `experiments/metrics/runs.csv` and
+`experiments/metrics/summary.json` (`scripts/compute_metrics.py`).
+
+The `Auto` / `Subst` columns split the *solved* proofs by a heuristic scan of
+the captured proof bodies (see `classify_proof` in
+`scripts/evaluate_minif2f.py`):
+
+- **`Auto` (automation-dispatched)** — the whole proof was closed by standard
+  proof automation alone (`omega`, `linarith`, `nlinarith`, `ring`,
+  `ring_nf`, `norm_num`, `simp`) in at most three command lines, e.g.
+  `omega`, or `rw [...]; norm_num`. The agent recognised the goal as a
+  routine arithmetic / algebraic / simplification identity rather than
+  having to build an argument.
+- **`Subst` (substantive)** — every other solved proof: it required an
+  explicit mathematical argument (case analysis, induction, inequalities
+  by hand, lemmas applied by name, ...) beyond a single automation call.
+
+This split is a **shape heuristic, not a difficulty judgment**. A high `Subst` share indicates that most
+statements needed genuine reasoning rather than trivial automation.
+
+The campaign below was run on **7–8 December 2026** with the Pi agent equipped
+with the **Kimi K3** LLM, temporarily made available via ILaaS & GENCI in the
+context of the **IA Jam**. A second campaign with **Deepseek-V4-Flash-0731**
+is being run on the same benchmark; its results are pending.
 
 **MiniF2F** (`minif2f/test/`, `google-deepmind/miniF2F` @ `f0a20e14`)
 
-The MiniF2F results are reported per category; they can also be grouped by
-`split` and `category` via the `by.split` / `by.category` / `by.benchmark`
-aggregates in `summary.json`.
+The results are reported with the coarse **category** grouping
+(`--group category`), matching the `by.category` aggregates of
+`summary.json`. Both tables below share the same rows and columns, so each
+category can be compared across models directly. A finer breakdown (e.g.
+`amc12a` / `amc12b` shown separately, or all `mathd_*` merged) can be
+obtained with `--group prefix`.
 
-| Category            | # problems | Solved | Auto | Subst | Success rate | Median checks | Median time to success (s) |
-| ------------------- | ---------- | ------ | ---- | ----- | ------------ | ------------- | -------------------------- |
-| aime                | 15 | 15 | 2| 13| 100%| 3| 328|
-| algebra             | 18 | | | | | | |
-| amc12               | 6 | | | | | | |
-| amc12a              | 24 | | | | | | |
-| amc12b              | 15 | | | | | | |
-| imo                 | 19 | | | | | | |
-| imoshortlist        | 1 | | | | | | |
-| induction           | 8 | | | | | | |
-| mathd_algebra       | 70 | 14 | 13 | 0 | 100% | 1 | 12.5 |
-| mathd_numbertheory  | 60 | | | | | | |
-| numbertheory        | 8 | | | | | | |
-| **Total (test)**    | **244** | | | | | | |
+**Kimi K3** (IA Jam, 7–8 December 2026)
+
+| Category            | # problems | Solved | Auto | Subst | Success rate | Mean attempts | Median checks | Median time to success (s) |
+| ------------------- | ---------- | ------ | ---- | ----- | ------------ | ------------- | ------------- | -------------------------- |
+| aime                | 15 | 15 | 1 | 14 | 100% | 1.00 | 2 | 132 |
+| algebra             | 18 | 17 | 2 | 15 | 94.4% | 1.00 | 2 | 192 |
+| amc12               | 45 | 40 | 3 | 37 | 88.9% | 1.09 | 2 | 218 |
+| imo                 | 19 | 10 | 0 | 10 | 52.6% | 1.47 | 2.5 | 269 |
+| imo-shortlist       | 1 | 0 | 0 | 0 | 0% | 2.00 | – | – |
+| induction           | 8 | 8 | 1 | 7 | 100% | 1.25 | 3 | 238 |
+| mathd-algebra       | 70 | 68 | 42 | 26 | 97.1% | 1.03 | 1 | 58 |
+| mathd-numbertheory  | 60 | 60 | 20 | 40 | 100% | 1.02 | 1 | 61 |
+| numbertheory        | 8 | 7 | 0 | 7 | 87.5% | 1.12 | 4 | 269 |
+| **Total (test)**    | **244** | **225** | **69** | **156** | **92.2%** | **1.08** | – | – |
+
+**Deepseek-V4-Flash-0731** (results pending)
+
+Same `--group category` report; to be filled once the campaign completes.
+The `# problems` column is model-independent and already set:
+
+| Category            | # problems | Solved | Auto | Subst | Success rate | Mean attempts | Median checks | Median time to success (s) |
+| ------------------- | ---------- | ------ | ---- | ----- | ------------ | ------------- | ------------- | -------------------------- |
+| aime                | 15 | | | | | | | |
+| algebra             | 18 | | | | | | | |
+| amc12               | 45 | | | | | | | |
+| imo                 | 19 | | | | | | | |
+| imo-shortlist       | 1 | | | | | | | |
+| induction           | 8 | | | | | | | |
+| mathd-algebra       | 70 | | | | | | | |
+| mathd-numbertheory  | 60 | | | | | | | |
+| numbertheory        | 8 | | | | | | | |
+| **Total (test)**    | **244** | | | | | | | |
 
 ---
 
@@ -1601,8 +1642,8 @@ The long-term objective is therefore not only to produce proofs that Lean accept
 ✓ Metric computation
 ✓ Local LLM (UBS cluster)
 ✓ Theorem immutability enforcement
+✓ Evaluation on reference open-source benchmarks (e.g. MiniF2F)
 
-□ Evaluation on reference open-source benchmarks (e.g. MiniF2F)
 □ Gather feedback from LMBA mathematicians
 □ Experiment with LLMs that were pre-trained on formalization tasks
 □ Experiment with multi-agent architectures

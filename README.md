@@ -1518,6 +1518,12 @@ with the **Kimi K3** LLM, temporarily made available via ILaaS & GENCI in the
 context of an **IA Jam**. A second campaign with **DeepSeek-V4-Flash-0731** from Albert API
 is being run on the same benchmark; its results are pending.
 
+Protocol: each problem was first attempted under an indicative **20-minute**
+budget; problems that failed were then retried with the budget raised to
+**1 hour**. The Lean check budget was capped at **100** in both cases, but the
+models stayed far below it (at most 20 checks to success observed). Each Lean
+check was capped at **2 minutes** of execution time.
+
 **MiniF2F** (`minif2f/test/`, `google-deepmind/miniF2F` @ `f0a20e14`)
 
 The results are reported with the coarse **category** grouping
@@ -1527,7 +1533,7 @@ category can be compared across models directly. A finer breakdown (e.g.
 `amc12a` / `amc12b` shown separately, or all `mathd_*` merged) can be
 obtained with `--group prefix`.
 
-**Kimi K3** (512k context window, 64k max output, high reasoning, max 2 minutes per Lean check)
+**Kimi K3** (512k context window, 64k max output, high reasoning)
 
 | Category            | # problems | Solved | Auto | Subst | Success rate | Mean attempts | Median checks | Median time to success (s) |
 | ------------------- | ---------- | ------ | ---- | ----- | ------------ | ------------- | ------------- | -------------------------- |
@@ -1542,7 +1548,7 @@ obtained with `--group prefix`.
 | numbertheory        | 8 | 7 | 0 | 7 | 87.5% | 1.12 | 4 | 269 |
 | **Total (test)**    | **244** | **225** | **69** | **156** | **92.2%** | **1.08** | **1** | **75** |
 
-**DeepSeek-V4-Flash-0731** (results pending, 131k context window, 32k max output, high reasoning, max 2 minutes per Lean check)
+**DeepSeek-V4-Flash-0731** (results pending, 131k context window, 32k max output, high reasoning)
 
 Same `--group category` report; to be filled once the campaign completes.
 The `# problems` column is model-independent and already set:
